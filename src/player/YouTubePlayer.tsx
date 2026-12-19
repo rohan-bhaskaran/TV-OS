@@ -172,7 +172,7 @@ export function YouTubePlayer({
         } catch {
           // Ignore transient iframe bridge reads
         }
-      }, 200);
+      }, 100);
     });
 
     return () => {

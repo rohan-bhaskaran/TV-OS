@@ -105,6 +105,7 @@ export function RimOverlay({
         deep: curDeep,
         thickMul: s.rimThickness,
         glow: s.rimGlow,
+        rimStyle: s.rimStyle,
       });
     };
 

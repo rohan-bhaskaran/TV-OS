@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
+  Columns2,
   Lightbulb,
   ListMusic,
   Maximize2,
   MessageSquareQuote,
   Minimize2,
-  Palette,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  Rows3,
   SkipBack,
   SkipForward,
   Volume2,
@@ -23,6 +24,7 @@ import {
   type LumnSettings,
   type LyricsResult,
   type RimPalette,
+  type RimStyle,
   type Track,
 } from './types';
 import { RimOverlay } from './components/RimOverlay';
@@ -33,21 +35,23 @@ import { LibraryPanel } from './components/LibraryPanel';
 import { MacSettingsPopover } from './components/MacSettingsPopover';
 import { GlassCircleButton } from './components/glass/GlassCircleButton';
 import { GlassHoverSlider } from './components/glass/GlassHoverSlider';
+import { VerticalVolumePill } from './components/glass/VerticalVolumePill';
 import { YouTubePlayer, type PlayerHandle } from './player/YouTubePlayer';
 import { FALLBACK_PALETTE, extractPaletteFromImageUrl, rgbToHex } from './rim/dominantColors';
+import { chooseSmartRimStyle } from './rim/smartRimStyle';
 import { BeatDetector } from './audio/beatDetector';
 
-const SETTINGS_KEY = 'lumn-ytmusic-settings-v3';
+const SETTINGS_KEY = 'lumn-ytmusic-settings-v4';
 
-// Verified embeddable YouTube Music tracks starting with Safe and Sound (matches trylumn.xyz demo)
+// Studio-master YouTube Music official audio IDs aligned 1:1 with LRCLIB timestamps
 const DEMO_TRACKS: Track[] = [
   {
-    id: '47dtFZ8CFo8',
+    id: 'rWZr2F0qohA',
     title: 'Safe and Sound',
     artist: 'Capital Cities',
     album: 'In a Tidal Wave of Mystery',
     duration: 193,
-    artworkUrl: 'https://i.ytimg.com/vi/47dtFZ8CFo8/hqdefault.jpg',
+    artworkUrl: 'https://i.ytimg.com/vi/rWZr2F0qohA/hqdefault.jpg',
   },
   {
     id: 'dX3k_QDnzHE',
@@ -77,9 +81,14 @@ const DEMO_TRACKS: Track[] = [
 
 function loadSettings(): LumnSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    const raw =
+      localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('lumn-ytmusic-settings-v3');
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<LumnSettings>) };
+    const parsed = JSON.parse(raw) as Partial<LumnSettings>;
+    // Never restore a manual rimStyle override across reloads
+    const rest = { ...parsed };
+    delete rest.rimStyle;
+    return { ...DEFAULT_SETTINGS, ...rest };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -118,7 +127,10 @@ export function App() {
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
 
-  // macOS Lumn UI states
+  // Ephemeral manual rim style override (never saved to localStorage; resets on song change)
+  const [manualRimStyle, setManualRimStyle] = useState<RimStyle | null>(null);
+
+  // macOS Lumn UI surfaces
   const [albumExpanded, setAlbumExpanded] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -137,11 +149,18 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      const toPersist = { ...settings } as Partial<LumnSettings>;
+      delete toPersist.rimStyle;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(toPersist));
     } catch {
       // Ignore storage quota issues
     }
   }, [settings]);
+
+  // Reset ephemeral manual rim style override whenever the song changes
+  useEffect(() => {
+    setManualRimStyle(null);
+  }, [currentTrack.id]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -171,7 +190,6 @@ export function App() {
 
   useEffect(() => () => beatDetector.stop(), [beatDetector]);
 
-  // Fetch high-res square catalog cover & Apple Music Motion Artwork (with album hint)
   useEffect(() => {
     let active = true;
     setCatalogArt(null);
@@ -213,6 +231,8 @@ export function App() {
     };
   }, [proxiedArtwork]);
 
+  const lyricsDurationHint = currentTrack.duration > 0 ? currentTrack.duration : Math.round(duration);
+
   useEffect(() => {
     let active = true;
     setLyricsLoading(true);
@@ -221,7 +241,7 @@ export function App() {
       track: currentTrack.title,
       artist: currentTrack.artist,
       album: currentTrack.album,
-      duration: String(currentTrack.duration || 0),
+      duration: String(lyricsDurationHint || 0),
     });
     fetch(`/api/lyrics?${q.toString()}`)
       .then((r) => r.json())
@@ -237,10 +257,18 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [currentTrack]);
+  }, [currentTrack, lyricsDurationHint]);
 
   const updateSettings = useCallback((patch: Partial<LumnSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const toggleOrientation = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      controlOrientation: prev.controlOrientation === 'horizontal' ? 'vertical' : 'horizontal',
+    }));
+    setVolumeOpen(false);
   }, []);
 
   const handleSelectTrack = useCallback((track: Track, nextQueue: Track[]) => {
@@ -315,7 +343,6 @@ export function App() {
     setAuth((prev) => ({ ...prev, authenticated: false, user: null }));
   }, []);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -341,6 +368,8 @@ export function App() {
         setVolumeOpen(false);
       } else if (e.key === 'm' || e.key === 'M') {
         setLibraryOpen((v) => !v);
+      } else if (e.key === 'o' || e.key === 'O') {
+        toggleOrientation();
       } else if (e.key === 'e' || e.key === 'E') {
         if (!lyricsOpen) setAlbumExpanded((v) => !v);
       } else if (e.key === 'f' || e.key === 'F') {
@@ -355,7 +384,17 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePlay, scrubBy, toggleFullscreen, lyricsOpen, settingsOpen, libraryOpen, albumExpanded, volumeOpen]);
+  }, [
+    togglePlay,
+    scrubBy,
+    toggleFullscreen,
+    toggleOrientation,
+    lyricsOpen,
+    settingsOpen,
+    libraryOpen,
+    albumExpanded,
+    volumeOpen,
+  ]);
 
   const hotHex = settings.ambientOverride ? settings.ambientColor : rgbToHex(palette.hot);
   const deepHex =
@@ -373,16 +412,37 @@ export function App() {
   const effectiveDuration = duration || currentTrack.duration || 1;
   const showRim = settings.rimEnabled && (!isFullscreen || settings.showOverFullscreen);
   const backdropVisible = albumExpanded || lyricsOpen;
-  const backdropDim = albumExpanded ? 0.04 : 0.6;
+  const backdropDim = albumExpanded ? 0.04 : 0.62;
+  const isVerticalRail = settings.controlOrientation === 'vertical';
 
   const displayTrack: Track = useMemo(
     () => ({ ...currentTrack, album: effectiveAlbum }),
     [currentTrack, effectiveAlbum]
   );
 
+  // Smartly choose rim style from song tempo, energy cues, and artwork palette
+  const smartRim = useMemo(
+    () =>
+      chooseSmartRimStyle({
+        track: displayTrack,
+        palette,
+        bpm,
+        instrumental: Boolean(lyrics?.instrumental),
+      }),
+    [displayTrack, palette, bpm, lyrics?.instrumental]
+  );
+
+  const effectiveRimSettings: LumnSettings = useMemo(
+    () => ({
+      ...settings,
+      rimStyle: manualRimStyle ?? smartRim.style,
+    }),
+    [settings, manualRimStyle, smartRim.style]
+  );
+
   return (
     <div
-      className={`lumn-shell ${albumExpanded ? 'is-expanded' : ''} ${lyricsOpen ? 'is-lyrics' : ''}`}
+      className={`lumn-shell ${albumExpanded ? 'is-expanded' : ''} ${lyricsOpen ? 'is-lyrics' : ''} ${isVerticalRail ? 'is-vertical-rail' : ''}`}
       style={
         {
           '--hot': hotHex,
@@ -393,7 +453,7 @@ export function App() {
         } as React.CSSProperties
       }
     >
-      {/* Full-bleed MirroredArtView backdrop (crisp & vivid in Expanded Mode, subtle in Lyrics) */}
+      {/* Full-bleed MirroredArtView backdrop */}
       <MirroredArtBackdrop
         artworkUrl={proxiedArtwork}
         videoRef={motionVideoRef}
@@ -406,10 +466,10 @@ export function App() {
         dim={backdropDim}
       />
 
-      {/* Screen-edge Rim.hlsl glow overlay */}
+      {/* Screen-edge WebGL2 Rim.hlsl Overlay with Smart Song-Driven Style */}
       {showRim && (
         <RimOverlay
-          settings={settings}
+          settings={effectiveRimSettings}
           palette={palette}
           isPlaying={isPlaying}
           beatDetector={beatDetector}
@@ -452,7 +512,104 @@ export function App() {
         </div>
       )}
 
-      {/* Main Stage: Borderless macOS Dashboard, Expanded Full-Bleed Mode, or Split Lyrics */}
+      {/* MacBook Lockscreen Vertical Two-Column Liquid-Glass Control Rail */}
+      {!lyricsOpen && isVerticalRail && (
+        <aside className="mac-lockscreen-rail" aria-label="Vertical playback controls">
+          <div className="mac-rail-col">
+            <GlassCircleButton
+              size="sm"
+              variant="glass"
+              onClick={() => scrubBy(-15)}
+              title="Back 15 seconds (←)"
+              aria-label="Back 15 seconds"
+            >
+              <RotateCcw size={18} />
+              <span className="scrub-badge">15</span>
+            </GlassCircleButton>
+
+            <GlassCircleButton
+              size="md"
+              variant="glass"
+              onClick={() => stepTrack(-1)}
+              title="Previous track"
+              aria-label="Previous track"
+            >
+              <SkipBack size={20} fill="currentColor" />
+            </GlassCircleButton>
+
+            <GlassCircleButton
+              size="lg"
+              variant="glass"
+              className="mac-play-circle"
+              onClick={togglePlay}
+              title="Play / Pause (Space)"
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <Pause size={25} fill="currentColor" />
+              ) : (
+                <Play size={25} fill="currentColor" className="play-nudge" />
+              )}
+            </GlassCircleButton>
+
+            <GlassCircleButton
+              size="md"
+              variant="glass"
+              onClick={() => stepTrack(1)}
+              title="Next track"
+              aria-label="Next track"
+            >
+              <SkipForward size={20} fill="currentColor" />
+            </GlassCircleButton>
+
+            <GlassCircleButton
+              size="sm"
+              variant="glass"
+              onClick={() => scrubBy(15)}
+              title="Forward 15 seconds (→)"
+              aria-label="Forward 15 seconds"
+            >
+              <RotateCw size={18} />
+              <span className="scrub-badge">15</span>
+            </GlassCircleButton>
+          </div>
+
+          <div className="mac-rail-col mac-rail-aux">
+            <VerticalVolumePill
+              volume={volume}
+              muted={muted}
+              onChangeVolume={(nextVol) => {
+                setMuted(false);
+                setVolume(nextVol);
+              }}
+              onToggleMute={() => setMuted((m) => !m)}
+            />
+
+            <GlassCircleButton
+              size="md"
+              variant="glass"
+              className={settings.rimEnabled ? 'mac-rail-solid-active' : ''}
+              onClick={() => updateSettings({ rimEnabled: !settings.rimEnabled })}
+              title={settings.rimEnabled ? 'Rim Light On — click to toggle' : 'Rim Light Off'}
+              aria-label="Toggle rim light"
+            >
+              <Lightbulb size={20} />
+            </GlassCircleButton>
+
+            <GlassCircleButton
+              size="sm"
+              variant="glass"
+              onClick={() => setAlbumExpanded((v) => !v)}
+              title={albumExpanded ? 'Compact Dashboard (E)' : 'Full-Bleed Artwork (E)'}
+              aria-label={albumExpanded ? 'Exit full-bleed artwork' : 'Expand full-bleed artwork'}
+            >
+              {albumExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            </GlassCircleButton>
+          </div>
+        </aside>
+      )}
+
+      {/* Main Stage */}
       <main
         className={`dashboard-stage ${albumExpanded ? 'is-full-bleed-stage' : ''}`}
         onClick={(e) => {
@@ -492,7 +649,7 @@ export function App() {
           />
         ) : (
           <div className={`mac-dashboard ${albumExpanded ? 'is-expanded' : ''}`}>
-            {/* Double-ring translucent bezel around centered square cover (hidden in Full-Bleed mode) */}
+            {/* Large Commanding Double-Ring Liquid-Glass Album Cover */}
             {!albumExpanded && (
               <button
                 type="button"
@@ -515,7 +672,7 @@ export function App() {
               </button>
             )}
 
-            {/* Borderless floating Track Metadata, 5 Frosted Transport Circles, Lyrics Pill & Hover Scrubber */}
+            {/* Track Title + Horizontal Controls (when not in Vertical Lockscreen orientation) */}
             <div className="mac-controls-stack">
               <div className="mac-track-heading">
                 <h1>{displayTrack.title}</h1>
@@ -524,82 +681,82 @@ export function App() {
 
               {playerError && <p className="error-text center-text">{playerError}</p>}
 
-              <div className="mac-transport">
-                <GlassCircleButton
-                  size="sm"
-                  variant="glass"
-                  onClick={() => scrubBy(-15)}
-                  title="Back 15 seconds (←)"
-                  aria-label="Back 15 seconds"
-                >
-                  <RotateCcw size={15} />
-                  <span className="scrub-badge">15</span>
-                </GlassCircleButton>
+              {!isVerticalRail && (
+                <div className="mac-transport">
+                  <GlassCircleButton
+                    size="sm"
+                    variant="glass"
+                    onClick={() => scrubBy(-15)}
+                    title="Back 15 seconds (←)"
+                    aria-label="Back 15 seconds"
+                  >
+                    <RotateCcw size={18} />
+                    <span className="scrub-badge">15</span>
+                  </GlassCircleButton>
 
-                <GlassCircleButton
-                  size="md"
-                  variant="glass"
-                  onClick={() => stepTrack(-1)}
-                  title="Previous track"
-                  aria-label="Previous track"
-                >
-                  <SkipBack size={17} fill="currentColor" />
-                </GlassCircleButton>
+                  <GlassCircleButton
+                    size="md"
+                    variant="glass"
+                    onClick={() => stepTrack(-1)}
+                    title="Previous track"
+                    aria-label="Previous track"
+                  >
+                    <SkipBack size={20} fill="currentColor" />
+                  </GlassCircleButton>
 
-                <GlassCircleButton
-                  size="lg"
-                  variant="glass"
-                  className="mac-play-circle"
-                  onClick={togglePlay}
-                  title="Play / Pause (Space)"
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? (
-                    <Pause size={21} fill="currentColor" />
-                  ) : (
-                    <Play size={21} fill="currentColor" className="play-nudge" />
-                  )}
-                </GlassCircleButton>
+                  <GlassCircleButton
+                    size="lg"
+                    variant="glass"
+                    className="mac-play-circle"
+                    onClick={togglePlay}
+                    title="Play / Pause (Space)"
+                    aria-label={isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {isPlaying ? (
+                      <Pause size={25} fill="currentColor" />
+                    ) : (
+                      <Play size={25} fill="currentColor" className="play-nudge" />
+                    )}
+                  </GlassCircleButton>
 
-                <GlassCircleButton
-                  size="md"
-                  variant="glass"
-                  onClick={() => stepTrack(1)}
-                  title="Next track"
-                  aria-label="Next track"
-                >
-                  <SkipForward size={17} fill="currentColor" />
-                </GlassCircleButton>
+                  <GlassCircleButton
+                    size="md"
+                    variant="glass"
+                    onClick={() => stepTrack(1)}
+                    title="Next track"
+                    aria-label="Next track"
+                  >
+                    <SkipForward size={20} fill="currentColor" />
+                  </GlassCircleButton>
 
-                <GlassCircleButton
-                  size="sm"
-                  variant="glass"
-                  onClick={() => scrubBy(15)}
-                  title="Forward 15 seconds (→)"
-                  aria-label="Forward 15 seconds"
-                >
-                  <RotateCw size={15} />
-                  <span className="scrub-badge">15</span>
-                </GlassCircleButton>
-              </div>
+                  <GlassCircleButton
+                    size="sm"
+                    variant="glass"
+                    onClick={() => scrubBy(15)}
+                    title="Forward 15 seconds (→)"
+                    aria-label="Forward 15 seconds"
+                  >
+                    <RotateCw size={18} />
+                    <span className="scrub-badge">15</span>
+                  </GlassCircleButton>
+                </div>
+              )}
 
-              {/* Centered Lyrics pill (matches macOS Default Dashboard; hidden in Full-Bleed mode) */}
               {!albumExpanded && (
                 <button
                   type="button"
-                  className="mac-lyrics-pill"
+                  className="mac-lyrics-pill liquid-glass-pill"
                   onClick={() => {
                     setLyricsOpen(true);
                     setSettingsOpen(false);
                     setVolumeOpen(false);
                   }}
                 >
-                  <MessageSquareQuote size={13} />
+                  <MessageSquareQuote size={16} />
                   <span>Lyrics</span>
                 </button>
               )}
 
-              {/* Hover-reveal ultra-slim timeline scrubber */}
               <div className="mac-hover-timeline">
                 <span className="mac-time-mini">{formatTime(currentTime)}</span>
                 <div className="mac-time-slider">
@@ -609,7 +766,7 @@ export function App() {
                     max={effectiveDuration}
                     step={0.5}
                     ariaLabel="Seek track position"
-                    accentColor="rgba(255,255,255,0.88)"
+                    accentColor="rgba(255,255,255,0.9)"
                     compact
                     onChange={(sec) => {
                       setCurrentTime(sec);
@@ -624,22 +781,22 @@ export function App() {
         )}
       </main>
 
-      {/* Bottom-Center 7-Button macOS Utility Dock (visible on Dashboard & Full-Bleed Mode) */}
+      {/* Bottom-Center 7-Button Liquid-Glass macOS Dock (button 1 toggles Vertical Lockscreen orientation) */}
       {!lyricsOpen && (
         <nav className="mac-bottom-dock" aria-label="Lumn dock controls">
           <GlassCircleButton
             size="sm"
             variant="glass"
-            active={settings.ambientOverride}
-            data-settings-trigger="true"
-            onClick={() => {
-              setSettingsOpen(true);
-              setVolumeOpen(false);
-            }}
-            title="Colors & Override"
-            aria-label="Open color settings"
+            active={isVerticalRail}
+            onClick={toggleOrientation}
+            title={
+              isVerticalRail
+                ? 'Switch to Horizontal Controls (O)'
+                : 'Switch to MacBook Lockscreen Vertical Controls (O)'
+            }
+            aria-label="Toggle control orientation"
           >
-            <Palette size={15} />
+            {isVerticalRail ? <Rows3 size={18} /> : <Columns2 size={18} />}
           </GlassCircleButton>
 
           <GlassCircleButton
@@ -647,10 +804,16 @@ export function App() {
             variant="glass"
             active={audioSyncActive}
             onClick={handleToggleAudioSync}
-            title={audioSyncActive ? (bpm ? `Beat Sync (${bpm} BPM)` : 'Beat Sync On') : 'Toggle Live Beat Sync'}
+            title={
+              audioSyncActive
+                ? bpm
+                  ? `Beat Sync (${bpm} BPM)`
+                  : 'Beat Sync On'
+                : 'Toggle Live Beat Sync'
+            }
             aria-label="Toggle live beat sync"
           >
-            <AudioLines size={15} />
+            <AudioLines size={18} />
           </GlassCircleButton>
 
           <GlassCircleButton
@@ -661,13 +824,13 @@ export function App() {
             title={settings.rimEnabled ? 'Turn Rim Glow Off' : 'Turn Rim Glow On'}
             aria-label={settings.rimEnabled ? 'Turn Rim Glow Off' : 'Turn Rim Glow On'}
           >
-            <Lightbulb size={15} />
+            <Lightbulb size={18} />
           </GlassCircleButton>
 
           <button
             type="button"
             data-settings-trigger="true"
-            className={`mac-settings-pill ${settingsOpen ? 'is-active' : ''}`}
+            className={`mac-settings-pill liquid-glass-pill ${settingsOpen ? 'is-active' : ''}`}
             onClick={() => {
               setSettingsOpen((v) => !v);
               setVolumeOpen(false);
@@ -687,19 +850,19 @@ export function App() {
             title="YouTube Music Library (M)"
             aria-label="YouTube Music Library"
           >
-            <ListMusic size={15} />
+            <ListMusic size={18} />
           </GlassCircleButton>
 
           <div className="mac-volume-anchor">
             {volumeOpen && (
-              <div className="mac-volume-popover" role="dialog" aria-label="Volume">
+              <div className="mac-volume-popover liquid-glass" role="dialog" aria-label="Volume">
                 <button
                   type="button"
                   className="icon-btn"
                   onClick={() => setMuted((m) => !m)}
                   aria-label={muted ? 'Unmute' : 'Mute'}
                 >
-                  {muted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                  {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                 </button>
                 <div className="mac-volume-slider-wrap">
                   <GlassHoverSlider
@@ -729,7 +892,7 @@ export function App() {
               title="Volume"
               aria-label="Volume"
             >
-              {muted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </GlassCircleButton>
           </div>
 
@@ -741,26 +904,29 @@ export function App() {
             title={albumExpanded ? 'Compact Dashboard (E)' : 'Full-Bleed Artwork (E)'}
             aria-label={albumExpanded ? 'Exit full-bleed artwork' : 'Expand full-bleed artwork'}
           >
-            {albumExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            {albumExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
           </GlassCircleButton>
         </nav>
       )}
 
-      {/* Single Narrow Vertical macOS Vibrancy Settings Popover */}
+      {/* Narrow Vertical Apple Liquid-Glass Settings Popover */}
       <MacSettingsPopover
         open={settingsOpen}
-        settings={settings}
+        settings={effectiveRimSettings}
+        smartRim={smartRim}
+        manualRimStyle={manualRimStyle}
         paletteBalance={palette.balance}
         audioSyncActive={audioSyncActive}
         audioSyncError={audioSyncError}
         bpm={bpm}
         hasMotionVideo={hasMotionVideo}
         onChange={updateSettings}
+        onSelectRimStyle={(choice) => setManualRimStyle(choice === 'auto' ? null : choice)}
         onToggleAudioSync={handleToggleAudioSync}
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* YouTube Music OAuth Library Sheet */}
+      {/* YouTube Music OAuth Library Liquid-Glass Sheet */}
       <LibraryPanel
         open={libraryOpen}
         auth={auth}

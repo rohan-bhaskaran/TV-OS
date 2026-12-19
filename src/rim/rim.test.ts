@@ -10,7 +10,8 @@ import {
 import { extractYouTubeVideoId, findActiveLineIndex, parseLrc } from '../lyrics/lrcParser';
 import { edgeMaskAlpha, mirroredTileU } from '../backdrop/mirroredArtShader';
 import { MusicSyncClock } from '../audio/musicSyncClock';
-import type { RgbTuple } from '../types';
+import { chooseSmartRimStyle } from './smartRimStyle';
+import type { RgbTuple, RimPalette, Track } from '../types';
 
 // Exact 8 reference vectors extracted from ARKProprietary.Lumn v1.1.2.0 (Lumn.rim.json)
 const LUMN_RIM_CASES: Array<{
@@ -146,5 +147,69 @@ describe('LRCLIB parser and YouTube Music URL extractor', () => {
     expect(extractYouTubeVideoId('https://youtu.be/47dtFZ8CFo8?si=abc')).toBe('47dtFZ8CFo8');
     expect(extractYouTubeVideoId('ApXoWvfEYVU')).toBe('ApXoWvfEYVU');
     expect(extractYouTubeVideoId('https://example.com/nope')).toBeNull();
+  });
+});
+
+describe('Smart song-based rim style selector', () => {
+  const vividContrast: RimPalette = {
+    hot: [0.1, 0.85, 0.95],
+    deep: [0.98, 0.52, 0.12],
+    balance: 0.52,
+    accents: [
+      [0.1, 0.85, 0.95],
+      [0.98, 0.52, 0.12],
+      [0.8, 0.9, 0.95],
+    ],
+  };
+
+  const track = (overrides: Partial<Track>): Track => ({
+    id: 'test1234567',
+    title: 'Track',
+    artist: 'Artist',
+    album: 'Album',
+    duration: 200,
+    artworkUrl: '',
+    ...overrides,
+  });
+
+  it('picks dual_orbit for high live BPM and wave for upbeat contrasting pop', () => {
+    const highBpm = chooseSmartRimStyle({
+      track: track({ title: 'Safe and Sound', artist: 'Capital Cities' }),
+      palette: vividContrast,
+      bpm: 136,
+    });
+    expect(highBpm.style).toBe('dual_orbit');
+
+    const upbeat = chooseSmartRimStyle({
+      track: track({ title: 'Safe and Sound', artist: 'Capital Cities' }),
+      palette: vividContrast,
+      bpm: null,
+    });
+    expect(upbeat.style).toBe('wave');
+  });
+
+  it('picks dual_orbit for high-energy synthwave and calm styles for acoustic or instrumental', () => {
+    const synth = chooseSmartRimStyle({
+      track: track({ title: 'Blinding Lights', artist: 'The Weeknd' }),
+      palette: vividContrast,
+      bpm: null,
+    });
+    expect(synth.style).toBe('dual_orbit');
+
+    const calm = chooseSmartRimStyle({
+      track: track({ title: 'Rain Piano', artist: 'Ambient' }),
+      palette: {
+        hot: [0.6, 0.62, 0.65],
+        deep: [0.4, 0.42, 0.45],
+        balance: 0.5,
+        accents: [
+          [0.6, 0.62, 0.65],
+          [0.4, 0.42, 0.45],
+          [0.5, 0.52, 0.55],
+        ],
+      },
+      bpm: null,
+    });
+    expect(calm.style).toBe('sides');
   });
 });

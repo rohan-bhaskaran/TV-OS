@@ -18,9 +18,11 @@ import {
 } from './oauth.js';
 import { EncryptedSessionStore, type UserSession } from './tokenStore.js';
 import {
+  cleanTrackTitle,
   fetchMotionMp4,
   isAllowedMediaUrl,
   resolveCatalogArtwork,
+  scoreCatalogMatch,
 } from './motionArtwork.js';
 
 const PORT = Number(process.env.PORT || 4174);
@@ -460,56 +462,110 @@ app.get('/api/ytmusic/oembed', async (req: Request, res: Response) => {
 
 // ---------- LRCLIB Synced Lyrics Proxy (matches Lumn's LrcLibClient) ----------
 
+interface LrcLibRecord {
+  trackName?: string;
+  artistName?: string;
+  albumName?: string;
+  duration?: number;
+  syncedLyrics?: string | null;
+  plainLyrics?: string | null;
+  instrumental?: boolean;
+}
+
+function pickBestLrcRecord(
+  list: LrcLibRecord[],
+  track: string,
+  artist: string,
+  album: string,
+  durationSec: number
+): LrcLibRecord | null {
+  if (list.length === 0) return null;
+  const scored = list.map((rec) => {
+    let score = scoreCatalogMatch(
+      track,
+      artist,
+      rec.trackName ?? '',
+      rec.artistName ?? '',
+      album,
+      rec.albumName ?? ''
+    );
+    if (rec.syncedLyrics) score += 40;
+    if (durationSec > 0 && typeof rec.duration === 'number' && rec.duration > 0) {
+      const diff = Math.abs(rec.duration - durationSec);
+      if (diff <= 3) score += 35;
+      else if (diff <= 8) score += 20;
+      else if (diff <= 20) score += 5;
+      else score -= Math.min(35, Math.round(diff * 0.5));
+    }
+    return { rec, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.rec ?? null;
+}
+
 app.get('/api/lyrics', async (req: Request, res: Response) => {
-  const track = typeof req.query.track === 'string' ? req.query.track.trim() : '';
+  const rawTrack = typeof req.query.track === 'string' ? req.query.track.trim() : '';
   const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
   const album = typeof req.query.album === 'string' ? req.query.album.trim() : '';
-  const duration = typeof req.query.duration === 'string' ? req.query.duration.trim() : '';
+  const durationRaw = typeof req.query.duration === 'string' ? req.query.duration.trim() : '';
+  const durationNum = durationRaw && Number(durationRaw) > 0 ? Math.round(Number(durationRaw)) : 0;
 
-  if (!track) {
+  if (!rawTrack) {
     res.status(400).json({ error: 'missing_track' });
     return;
   }
 
-  const cacheKey = `${track.toLowerCase()}|${artist.toLowerCase()}|${duration}`;
+  const track = cleanTrackTitle(rawTrack) || rawTrack;
+  const cacheKey = `${track.toLowerCase()}|${artist.toLowerCase()}|${durationNum}`;
   const cached = lyricsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.json(cached.value);
     return;
   }
 
-  const headers = { 'User-Agent': 'LumnYTMusic/1.0 (+http://127.0.0.1)' };
+  const headers = { 'User-Agent': 'LumnYTMusic/1.0 (+http://localhost)' };
 
   try {
-    const getUrl = new URL('https://lrclib.net/api/get');
-    getUrl.searchParams.set('track_name', track);
-    if (artist) getUrl.searchParams.set('artist_name', artist);
-    if (album && album !== 'YouTube Music' && album !== 'Liked Music') {
-      getUrl.searchParams.set('album_name', album);
-    }
-    if (duration && Number(duration) > 0) {
-      getUrl.searchParams.set('duration', String(Math.round(Number(duration))));
-    }
-
-    interface LrcLibRecord {
-      syncedLyrics?: string | null;
-      plainLyrics?: string | null;
-      instrumental?: boolean;
-    }
-
     let result: LrcLibRecord | null = null;
-    const directRes = await fetch(getUrl, { headers });
-    if (directRes.ok) {
-      result = (await directRes.json()) as LrcLibRecord;
+
+    // 1. Exact lookup via /api/get when duration is known
+    if (durationNum > 0) {
+      const getUrl = new URL('https://lrclib.net/api/get');
+      getUrl.searchParams.set('track_name', track);
+      if (artist) getUrl.searchParams.set('artist_name', artist);
+      if (album && album !== 'YouTube Music' && album !== 'Liked Music') {
+        getUrl.searchParams.set('album_name', album);
+      }
+      getUrl.searchParams.set('duration', String(durationNum));
+      const directRes = await fetch(getUrl, { headers });
+      if (directRes.ok) {
+        result = (await directRes.json()) as LrcLibRecord;
+      }
     }
 
-    if (!result?.syncedLyrics && !result?.plainLyrics) {
+    // 2. Duration-ranked search fallback (handles YouTube videos with intros or cleaned titles)
+    if (!result?.syncedLyrics) {
       const searchUrl = new URL('https://lrclib.net/api/search');
-      searchUrl.searchParams.set('q', `${artist} ${track}`.trim());
+      searchUrl.searchParams.set('track_name', track);
+      if (artist) searchUrl.searchParams.set('artist_name', artist);
       const searchRes = await fetch(searchUrl, { headers });
       if (searchRes.ok) {
         const list = (await searchRes.json()) as LrcLibRecord[];
-        result = list.find((r) => Boolean(r.syncedLyrics)) || list[0] || null;
+        const picked = pickBestLrcRecord(list, track, artist, album, durationNum);
+        if (picked && (picked.syncedLyrics || !result?.plainLyrics)) {
+          result = picked;
+        }
+      }
+    }
+
+    // 3. Broad query fallback if artist/track structured search returned nothing
+    if (!result?.syncedLyrics && !result?.plainLyrics) {
+      const broadUrl = new URL('https://lrclib.net/api/search');
+      broadUrl.searchParams.set('q', `${artist} ${track}`.trim());
+      const broadRes = await fetch(broadUrl, { headers });
+      if (broadRes.ok) {
+        const list = (await broadRes.json()) as LrcLibRecord[];
+        result = pickBestLrcRecord(list, track, artist, album, durationNum);
       }
     }
 
@@ -517,11 +573,17 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
       syncedLyrics: result?.syncedLyrics ?? null,
       plainLyrics: result?.plainLyrics ?? null,
       instrumental: Boolean(result?.instrumental),
+      trackDuration: typeof result?.duration === 'number' ? result.duration : null,
     };
     lyricsCache.set(cacheKey, { value: payload, expiresAt: Date.now() + 60 * 60 * 1000 });
     res.json(payload);
   } catch {
-    res.json({ syncedLyrics: null, plainLyrics: null, instrumental: false });
+    res.json({
+      syncedLyrics: null,
+      plainLyrics: null,
+      instrumental: false,
+      trackDuration: null,
+    });
   }
 });
 

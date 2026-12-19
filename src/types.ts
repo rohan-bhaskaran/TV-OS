@@ -1,5 +1,7 @@
 export type GradientMode = 'one' | 'two';
 export type AnimationMode = 'default' | 'music_sync' | 'idle' | 'off';
+export type RimStyle = 'ambient' | 'orbit' | 'dual_orbit' | 'pulse' | 'sides' | 'wave';
+export type ControlOrientation = 'horizontal' | 'vertical';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlayerPreference = 'music_first' | 'music_only' | 'any';
 
@@ -14,6 +16,8 @@ export interface RimPalette {
 
 export interface LumnSettings {
   rimEnabled: boolean;
+  rimStyle: RimStyle;
+  controlOrientation: ControlOrientation;
   gradientMode: GradientMode;
   animationMode: AnimationMode;
   rimThickness: number; // 0.15..2.50 (default 0.85)
@@ -30,6 +34,8 @@ export interface LumnSettings {
 
 export const DEFAULT_SETTINGS: LumnSettings = {
   rimEnabled: true,
+  rimStyle: 'ambient',
+  controlOrientation: 'horizontal',
   gradientMode: 'two',
   animationMode: 'music_sync',
   rimThickness: 0.85,
@@ -86,4 +92,5 @@ export interface LyricsResult {
   syncedLyrics: string | null;
   plainLyrics: string | null;
   instrumental: boolean;
+  trackDuration?: number | null;
 }

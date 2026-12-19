@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   Minus,
   Pause,
@@ -66,6 +66,28 @@ export function LyricsPanel({
   onClose,
 }: LyricsPanelProps) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  // Smooth 60 FPS interpolated playback clock anchored to YouTube player ticks
+  const anchorRef = useRef({ baseTime: currentTime, atMs: performance.now() });
+  const [smoothTime, setSmoothTime] = useState(currentTime);
+
+  useEffect(() => {
+    anchorRef.current = { baseTime: currentTime, atMs: performance.now() };
+    setSmoothTime(currentTime);
+  }, [currentTime, track.id]);
+
+  useEffect(() => {
+    if (!open || !isPlaying) return;
+    let rafId = 0;
+    const tick = (nowMs: number) => {
+      rafId = window.requestAnimationFrame(tick);
+      const elapsed = Math.min(0.35, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
+      setSmoothTime(anchorRef.current.baseTime + elapsed);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, isPlaying]);
 
   const parsedLines = useMemo(
     () => (lyrics?.syncedLyrics ? parseLrc(lyrics.syncedLyrics) : []),
@@ -73,19 +95,27 @@ export function LyricsPanel({
   );
 
   const activeIdx = useMemo(
-    () => findActiveLineIndex(parsedLines, currentTime, syncOffset),
-    [parsedLines, currentTime, syncOffset]
+    () => findActiveLineIndex(parsedLines, smoothTime, syncOffset),
+    [parsedLines, smoothTime, syncOffset]
   );
 
   useEffect(() => {
-    if (!open || activeIdx < 0) return;
-    activeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!open || activeIdx < 0) {
+      wasOpenRef.current = open;
+      return;
+    }
+    const behavior = wasOpenRef.current ? 'smooth' : 'auto';
+    wasOpenRef.current = true;
+    activeRef.current?.scrollIntoView({ behavior, block: 'center' });
   }, [activeIdx, open]);
 
   if (!open) return null;
 
   const effectiveDuration = duration || track.duration || 1;
   const hasActiveLine = activeIdx >= 0;
+  const durationDelta =
+    lyrics?.trackDuration && duration > 0 ? Math.round(duration - lyrics.trackDuration) : 0;
+  const hasDurationMismatch = Math.abs(durationDelta) >= 8;
 
   return (
     <section className="lyrics-stage" aria-label="Synced Lyrics">
@@ -97,7 +127,7 @@ export function LyricsPanel({
         title="Back to Dashboard (Esc)"
         aria-label="Exit lyrics view"
       >
-        <X size={15} />
+        <X size={18} />
       </GlassCircleButton>
 
       <div className="lyrics-cover-col">
@@ -122,7 +152,7 @@ export function LyricsPanel({
 
         <div className="lyrics-mini-timeline">
           <GlassHoverSlider
-            value={Math.min(currentTime, effectiveDuration)}
+            value={Math.min(smoothTime, effectiveDuration)}
             min={0}
             max={effectiveDuration}
             step={0.5}
@@ -132,14 +162,14 @@ export function LyricsPanel({
             onChange={onSeek}
           />
           <div className="time-row">
-            <span>{formatTime(currentTime)}</span>
+            <span>{formatTime(smoothTime)}</span>
             <span>{formatTime(effectiveDuration)}</span>
           </div>
         </div>
 
         <div className="lyrics-mini-transport">
           <GlassCircleButton size="sm" variant="glass" onClick={() => onStepTrack(-1)} aria-label="Previous track">
-            <SkipBack size={15} fill="currentColor" />
+            <SkipBack size={18} fill="currentColor" />
           </GlassCircleButton>
           <GlassCircleButton
             size="md"
@@ -148,10 +178,10 @@ export function LyricsPanel({
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
-            {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="play-nudge" />}
+            {isPlaying ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" className="play-nudge" />}
           </GlassCircleButton>
           <GlassCircleButton size="sm" variant="glass" onClick={() => onStepTrack(1)} aria-label="Next track">
-            <SkipForward size={15} fill="currentColor" />
+            <SkipForward size={18} fill="currentColor" />
           </GlassCircleButton>
         </div>
 
@@ -163,18 +193,18 @@ export function LyricsPanel({
             <button
               type="button"
               className="nudge-btn"
-              onClick={() => onNudge(-0.25)}
-              title="Lyrics 0.25s earlier"
-              aria-label="Lyrics 0.25 seconds earlier"
+              onClick={(e) => onNudge(e.shiftKey ? -1.0 : -0.25)}
+              title="Lyrics earlier (-0.25s, Shift for -1s)"
+              aria-label="Lyrics earlier"
             >
               <Minus size={12} />
             </button>
             <button
               type="button"
               className="nudge-btn"
-              onClick={() => onNudge(0.25)}
-              title="Lyrics 0.25s later"
-              aria-label="Lyrics 0.25 seconds later"
+              onClick={(e) => onNudge(e.shiftKey ? 1.0 : 0.25)}
+              title="Lyrics later (+0.25s, Shift for +1s)"
+              aria-label="Lyrics later"
             >
               <Plus size={12} />
             </button>
@@ -190,6 +220,12 @@ export function LyricsPanel({
             </button>
           </div>
         </div>
+
+        {hasDurationMismatch && (
+          <p className="sync-mismatch-hint">
+            Video is {durationDelta > 0 ? `+${durationDelta}s` : `${durationDelta}s`} vs studio track. Hold Shift + nudge to align intro.
+          </p>
+        )}
       </div>
 
       <div className="lyrics-viewport-col">

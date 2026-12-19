@@ -1,4 +1,4 @@
-import type { RgbTuple } from '../types';
+import type { RgbTuple, RimStyle } from '../types';
 
 /**
  * Verbatim WebGL2 (GLSL ES 3.00) port of Lumn.Rim.hlsl recovered from
@@ -45,6 +45,7 @@ uniform vec3  uDeep;      // secondary RGB 0..1
 uniform float uThickMul;  // thickness multiplier (0.15..2.5)
 uniform float uGlow;      // glow intensity (0..3.0)
 uniform float uCoreOnly;  // 1.0 = crisp band only
+uniform int   uRimStyle;  // 0=ambient, 1=orbit, 2=dual_orbit, 3=pulse, 4=sides, 5=wave
 
 out vec4 fragColor;
 
@@ -139,6 +140,53 @@ float BlurredReach(float theta, float s, float perimeter) {
   return thick - 1.25;
 }
 
+// Per-angle intensity envelope for each border rim style (0..5)
+float StyleEnvelope(float theta, vec2 c) {
+  // 0 = Ambient (classic full-perimeter Lumn glow)
+  if (uRimStyle == 0) return 1.0;
+
+  // 1 = Orbit (single luminous comet racing smoothly around all 4 edges with soft feathered nose + tail)
+  if (uRimStyle == 1) {
+    float head = fract(uPhase * 2.4 + uTime * 0.14);
+    float behind = fract(head - theta);
+    float ahead = fract(theta - head);
+    float tail = exp(-behind * 4.4) * smoothstep(0.0, 0.035, behind);
+    float nose = smoothstep(0.06, 0.0, ahead);
+    return clamp(0.14 + 0.96 * max(tail, nose), 0.0, 1.15);
+  }
+
+  // 2 = Dual Orbit (two opposing ribbons chasing symmetrically around the border with soft feathered noses)
+  if (uRimStyle == 2) {
+    float headA = fract(uPhase * 2.1 + uTime * 0.12);
+    float headB = fract(headA + 0.5);
+    float behindA = fract(headA - theta);
+    float aheadA = fract(theta - headA);
+    float behindB = fract(headB - theta);
+    float aheadB = fract(theta - headB);
+    float arcA = max(exp(-behindA * 6.5) * smoothstep(0.0, 0.035, behindA), smoothstep(0.055, 0.0, aheadA));
+    float arcB = max(exp(-behindB * 6.5) * smoothstep(0.0, 0.035, behindB), smoothstep(0.055, 0.0, aheadB));
+    return clamp(0.10 + 0.98 * max(arcA, arcB), 0.0, 1.15);
+  }
+
+  // 3 = Pulse (rhythmic breathing halo around the entire screen perimeter)
+  if (uRimStyle == 3) {
+    float breathe = 0.55 + 0.45 * sin(uTime * 2.6) + uBloom * 0.45;
+    return clamp(breathe, 0.25, 1.25);
+  }
+
+  // 4 = Side Curtains (focused left/right edge ambilight fading softly into top/bottom)
+  if (uRimStyle == 4) {
+    vec2 n = normalize(c + vec2(0.0001));
+    float sideWeight = pow(abs(n.x), 1.6);
+    return 0.12 + 0.95 * sideWeight;
+  }
+
+  // 5 = Wave (multi-crest flowing harmonic shimmer rippling around all edges)
+  float waveA = 0.5 + 0.5 * sin(theta * 4.0 * 2.0 * PI - uTime * 2.8);
+  float waveB = 0.5 + 0.5 * sin(theta * 7.0 * 2.0 * PI + uTime * 1.9);
+  return clamp(0.28 + 0.78 * (waveA * 0.65 + waveB * 0.35), 0.15, 1.15);
+}
+
 void main() {
   // Convert WebGL bottom-left origin to top-left DIP coordinates matching HLSL SV_Position / Scale
   vec2 pos = vec2(gl_FragCoord.x / uScale, uSizePts.y - gl_FragCoord.y / uScale);
@@ -153,15 +201,17 @@ void main() {
   }
 
   float theta = ThetaAt(c);
+  float env = StyleEnvelope(theta, c);
   vec3 col = ColorAt(theta);
-  float thick = ThickAt(theta);
-  float coreA = Sstep(thick, thick - 2.5, d);
+  float styleThickBoost = uRimStyle == 3 ? (0.78 + 0.48 * env) : 1.0;
+  float thick = ThickAt(theta) * styleThickBoost;
+  float coreA = Sstep(thick, thick - 2.5, d) * saturate(env);
   if (uCoreOnly > 0.5) {
     fragColor = vec4(col * coreA, coreA);
     return;
   }
 
-  float g = clamp(uGlow, 0.0, 3.0);
+  float g = clamp(uGlow * (0.35 + 0.65 * env), 0.0, 3.0);
   float b = min(g, 1.0);
   float e = max(0.0, g - 1.0) / 2.0;
   float perimeter = 2.0 * (uSizePts.x + uSizePts.y);
@@ -169,15 +219,15 @@ void main() {
   float keep = 1.0 - coreA;
   {
     float s = 6.0 * SIGMA_PER_RADIUS;
-    keep *= 1.0 - BandCoverage(pos, BlurredReach(theta, s, perimeter), s);
+    keep *= 1.0 - saturate(env) * BandCoverage(pos, BlurredReach(theta, s, perimeter) * styleThickBoost, s);
   }
   if (b > 0.01) {
     float s = 15.0 * b * SIGMA_PER_RADIUS;
-    keep *= 1.0 - min(1.0, 0.9 * b) * BandCoverage(pos, BlurredReach(theta, s, perimeter), s);
+    keep *= 1.0 - min(1.0, 0.9 * b) * saturate(env) * BandCoverage(pos, BlurredReach(theta, s, perimeter) * styleThickBoost, s);
   }
   if (e > 0.01) {
     float s = 15.0 * (1.0 + 2.0 * e) * SIGMA_PER_RADIUS;
-    keep *= 1.0 - e * BandCoverage(pos, BlurredReach(theta, s, perimeter), s);
+    keep *= 1.0 - e * saturate(env) * BandCoverage(pos, BlurredReach(theta, s, perimeter) * styleThickBoost, s);
   }
   float alpha = 1.0 - keep;
 
@@ -186,6 +236,15 @@ void main() {
   fragColor = vec4(sat * alpha, alpha);
 }
 `;
+
+const RIM_STYLE_INDEX: Record<RimStyle, number> = {
+  ambient: 0,
+  orbit: 1,
+  dual_orbit: 2,
+  pulse: 3,
+  sides: 4,
+  wave: 5,
+};
 
 export interface RimRenderParams {
   widthPts: number;
@@ -200,6 +259,7 @@ export interface RimRenderParams {
   deep: RgbTuple;
   thickMul: number;
   glow: number;
+  rimStyle?: RimStyle;
   coreOnly?: boolean;
 }
 
@@ -236,6 +296,7 @@ export class RimRenderer {
       'uThickMul',
       'uGlow',
       'uCoreOnly',
+      'uRimStyle',
     ];
     this.uniforms = Object.fromEntries(
       names.map((n) => [n, gl.getUniformLocation(this.program, n)])
@@ -299,6 +360,7 @@ export class RimRenderer {
     gl.uniform1f(this.uniforms.uThickMul, p.thickMul);
     gl.uniform1f(this.uniforms.uGlow, p.glow);
     gl.uniform1f(this.uniforms.uCoreOnly, p.coreOnly ? 1.0 : 0.0);
+    gl.uniform1i(this.uniforms.uRimStyle, RIM_STYLE_INDEX[p.rimStyle ?? 'ambient']);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
