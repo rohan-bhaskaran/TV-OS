@@ -56,10 +56,26 @@ describe('Word-level lyric timing engine', () => {
     const early = getActiveLyricState(timed, 10.1, 0);
     expect(early.lineIndex).toBe(0);
     expect(early.wordIndex).toBe(0);
+    expect(early.waitingForLyrics).toBe(false);
 
     const late = getActiveLyricState(timed, 13.5, 0);
     expect(late.lineIndex).toBe(0);
     expect(late.wordIndex).toBe(3);
+  });
+
+  it('detects intro waiting before first lyric and long musical interludes between lines', () => {
+    const lines = parseLrc('[00:18.00] First line\n[00:34.00] Second line after solo');
+    const timed = buildTimedLines(lines, 180);
+
+    const intro = getActiveLyricState(timed, 6.0, 0);
+    expect(intro.activeLine).toBeNull();
+    expect(intro.waitingForLyrics).toBe(true);
+    expect(intro.nextCueInSec).toBeCloseTo(12.0, 1);
+
+    const solo = getActiveLyricState(timed, 26.0, 0);
+    expect(solo.activeLine).toBeNull();
+    expect(solo.waitingForLyrics).toBe(true);
+    expect(solo.nextCueInSec).toBeCloseTo(8.0, 1);
   });
 
   it('parses enhanced LRC word tags (<mm:ss.xx>) when present', () => {
@@ -81,38 +97,51 @@ describe('Semantic icon matching and smart style auto-picker', () => {
     expect(matchWordIcon('the')).toBeNull();
   });
 
-  it('auto-picks fitting Verci styles across track themes and BPM', () => {
-    expect(
-      chooseSmartLyricsStyle({
-        track: makeTrack({ title: 'Midnight City', artist: 'M83' }),
-        palette: PALETTE,
-        bpm: null,
-      }).style
-    ).toBe('constellation');
+  it('auto-picks fitting Verci styles and matching fonts across track themes and BPM', () => {
+    const midnight = chooseSmartLyricsStyle({
+      track: makeTrack({ title: 'Midnight City', artist: 'M83' }),
+      palette: PALETTE,
+      bpm: null,
+    });
+    expect(midnight.style).toBe('constellation');
+    expect(midnight.font).toBe('didot');
 
-    expect(
-      chooseSmartLyricsStyle({
-        track: makeTrack({ title: 'Instant Crush', artist: 'Daft Punk' }),
-        palette: PALETTE,
-        bpm: null,
-      }).style
-    ).toBe('codestyle');
+    const crush = chooseSmartLyricsStyle({
+      track: makeTrack({ title: 'Instant Crush', artist: 'Daft Punk' }),
+      palette: PALETTE,
+      bpm: null,
+    });
+    expect(crush.style).toBe('codestyle');
+    expect(crush.font).toBe('sf_pro');
 
-    expect(
-      chooseSmartLyricsStyle({
-        track: makeTrack({ title: 'Blinding Lights', artist: 'The Weeknd', album: 'After Hours' }),
-        palette: PALETTE,
-        bpm: null,
-      }).style
-    ).toBe('web');
+    const blinding = chooseSmartLyricsStyle({
+      track: makeTrack({ title: 'Blinding Lights', artist: 'The Weeknd', album: 'After Hours' }),
+      palette: PALETTE,
+      bpm: null,
+    });
+    expect(blinding.style).toBe('web');
+    expect(blinding.font).toBe('futura');
 
-    expect(
-      chooseSmartLyricsStyle({
-        track: makeTrack({ title: 'Gold Coins', artist: 'Demo' }),
-        palette: PALETTE,
-        bpm: null,
-      }).style
-    ).toBe('native_money');
+    const money = chooseSmartLyricsStyle({
+      track: makeTrack({ title: 'Gold Coins', artist: 'Demo' }),
+      palette: PALETTE,
+      bpm: null,
+    });
+    expect(money.style).toBe('native_money');
+    expect(money.font).toBe('sf_pro');
+
+    const faFaFa = chooseSmartLyricsStyle({
+      track: makeTrack({
+        id: 'F2OGz6KtnIk',
+        title: 'FA FA FA',
+        artist: 'Sai Abhyankkar',
+        album: 'O.M: Operation Mole',
+      }),
+      palette: PALETTE,
+      bpm: null,
+    });
+    expect(faFaFa.style).toBeTruthy();
+    expect(faFaFa.font).toBeTruthy();
 
     expect(
       chooseSmartLyricsStyle({

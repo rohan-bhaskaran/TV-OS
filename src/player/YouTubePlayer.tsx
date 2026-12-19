@@ -70,6 +70,8 @@ export interface PlayerHandle {
   pause: () => void;
   seekTo: (sec: number) => void;
   setVolume: (vol: number) => void;
+  getTime: () => number;
+  isPlayingNow: () => boolean;
 }
 
 interface YouTubePlayerProps {
@@ -136,13 +138,28 @@ export function YouTubePlayer({
               pause: () => e.target.pauseVideo(),
               seekTo: (sec) => e.target.seekTo(Math.max(0, sec), true),
               setVolume: (v) => e.target.setVolume(Math.max(0, Math.min(100, Math.round(v)))),
+              getTime: () => {
+                try {
+                  const t = e.target.getCurrentTime?.();
+                  return Number.isFinite(t) ? t : 0;
+                } catch {
+                  return 0;
+                }
+              },
+              isPlayingNow: () => {
+                try {
+                  return e.target.getPlayerState?.() === 1;
+                } catch {
+                  return false;
+                }
+              },
             });
           },
           onStateChange: (e) => {
             if (cancelled) return;
             if (e.data === 1) {
               callbacksRef.current.onStateChange(true);
-            } else if (e.data === 2 || e.data === 5 || e.data === -1) {
+            } else if (e.data === 2 || e.data === 3 || e.data === 5 || e.data === -1) {
               callbacksRef.current.onStateChange(false);
             } else if (e.data === 0) {
               callbacksRef.current.onStateChange(false);

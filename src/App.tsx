@@ -22,6 +22,7 @@ import {
   type AuthStatus,
   type CatalogArtwork,
   type LumnSettings,
+  type LyricsFont,
   type LyricsResult,
   type LyricsStyle,
   type RimPalette,
@@ -68,7 +69,7 @@ const DEMO_TRACKS: Track[] = [
     title: 'Blinding Lights',
     artist: 'The Weeknd',
     album: 'After Hours',
-    duration: 200,
+    duration: 203,
     artworkUrl: 'https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg',
   },
   {
@@ -76,8 +77,16 @@ const DEMO_TRACKS: Track[] = [
     title: 'Instant Crush',
     artist: 'Daft Punk, Julian Casablancas',
     album: 'Random Access Memories',
-    duration: 337,
+    duration: 340,
     artworkUrl: 'https://i.ytimg.com/vi/a5uQMwRMHcs/hqdefault.jpg',
+  },
+  {
+    id: 'F2OGz6KtnIk',
+    title: 'FA FA FA',
+    artist: 'Sai Abhyankkar',
+    album: 'O.M: Operation Mole',
+    duration: 176,
+    artworkUrl: 'https://i.ytimg.com/vi/F2OGz6KtnIk/hqdefault.jpg',
   },
 ];
 
@@ -132,6 +141,7 @@ export function App() {
   // Ephemeral manual overrides (never saved to localStorage; reset on song change)
   const [manualRimStyle, setManualRimStyle] = useState<RimStyle | null>(null);
   const [manualLyricsStyle, setManualLyricsStyle] = useState<LyricsStyle | null>(null);
+  const [manualLyricsFont, setManualLyricsFont] = useState<LyricsFont | null>(null);
 
   // macOS Lumn UI surfaces
   const [albumExpanded, setAlbumExpanded] = useState(false);
@@ -163,6 +173,7 @@ export function App() {
   useEffect(() => {
     setManualRimStyle(null);
     setManualLyricsStyle(null);
+    setManualLyricsFont(null);
   }, [currentTrack.id]);
 
   useEffect(() => {
@@ -454,6 +465,8 @@ export function App() {
   );
 
   const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
+  const effectiveLyricsFont = manualLyricsFont ?? smartLyrics.font;
+  const getPlaybackTime = useCallback(() => playerRef.current?.getTime() ?? null, []);
 
   const effectiveRimSettings: LumnSettings = useMemo(
     () => ({
@@ -497,7 +510,7 @@ export function App() {
         track={displayTrack}
         palette={palette}
         style={effectiveLyricsStyle}
-        font={settings.lyricsFont}
+        font={effectiveLyricsFont}
         size={settings.lyricsSize}
         matchAlbumColor={settings.lyricsMatchAlbumColor}
         textColor={settings.lyricsTextColor}
@@ -507,6 +520,7 @@ export function App() {
         currentTime={currentTime}
         duration={effectiveDuration}
         syncOffset={settings.lyricsSyncOffset}
+        getPlaybackTime={getPlaybackTime}
       />
 
       {/* Screen-edge WebGL2 Rim.hlsl Overlay with Smart Song-Driven Style */}
@@ -928,6 +942,7 @@ export function App() {
         manualRimStyle={manualRimStyle}
         smartLyrics={smartLyrics}
         manualLyricsStyle={manualLyricsStyle}
+        manualLyricsFont={manualLyricsFont}
         paletteBalance={palette.balance}
         audioSyncActive={audioSyncActive}
         audioSyncError={audioSyncError}
@@ -936,6 +951,7 @@ export function App() {
         onChange={updateSettings}
         onSelectRimStyle={(choice) => setManualRimStyle(choice === 'auto' ? null : choice)}
         onSelectLyricsStyle={(choice) => setManualLyricsStyle(choice === 'auto' ? null : choice)}
+        onSelectLyricsFont={(choice) => setManualLyricsFont(choice === 'auto' ? null : choice)}
         onToggleAudioSync={handleToggleAudioSync}
         onClose={() => setSettingsOpen(false)}
       />

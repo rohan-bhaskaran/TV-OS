@@ -12,6 +12,7 @@ import {
 import { RIM_STYLE_LABELS, type SmartRimDecision } from '../rim/smartRimStyle';
 import {
   LYRICS_FONTS,
+  LYRICS_FONT_LABELS,
   VERCI_STYLES,
   VERCI_STYLE_LABELS,
   VERCI_STYLE_MAP,
@@ -28,6 +29,7 @@ interface MacSettingsPopoverProps {
   manualRimStyle: RimStyle | null;
   smartLyrics: SmartLyricsDecision;
   manualLyricsStyle: LyricsStyle | null;
+  manualLyricsFont: LyricsFont | null;
   paletteBalance: number;
   audioSyncActive: boolean;
   audioSyncError: string | null;
@@ -36,6 +38,7 @@ interface MacSettingsPopoverProps {
   onChange: (patch: Partial<LumnSettings>) => void;
   onSelectRimStyle: (style: RimStyle | 'auto') => void;
   onSelectLyricsStyle: (style: LyricsStyle | 'auto') => void;
+  onSelectLyricsFont: (font: LyricsFont | 'auto') => void;
   onToggleAudioSync: () => void;
   onClose: () => void;
 }
@@ -50,6 +53,7 @@ export function MacSettingsPopover({
   manualRimStyle,
   smartLyrics,
   manualLyricsStyle,
+  manualLyricsFont,
   paletteBalance,
   audioSyncActive,
   audioSyncError,
@@ -58,6 +62,7 @@ export function MacSettingsPopover({
   onChange,
   onSelectRimStyle,
   onSelectLyricsStyle,
+  onSelectLyricsFont,
   onToggleAudioSync,
   onClose,
 }: MacSettingsPopoverProps) {
@@ -81,8 +86,10 @@ export function MacSettingsPopover({
   const selectedStyleValue = manualRimStyle ?? 'auto';
   const smartLabel = RIM_STYLE_LABELS[smartRim.style];
   const selectedLyricsValue = manualLyricsStyle ?? 'auto';
+  const selectedFontValue = manualLyricsFont ?? 'auto';
   const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
   const smartLyricsLabel = VERCI_STYLE_LABELS[smartLyrics.style];
+  const smartFontLabel = LYRICS_FONT_LABELS[smartLyrics.font];
   const isNativeLyricsStyle = VERCI_STYLE_MAP[effectiveLyricsStyle].usesNativeColors;
 
   const kineticStyles = VERCI_STYLES.filter((s) => s.family === 'kinetic');
@@ -317,11 +324,12 @@ export function MacSettingsPopover({
               <select
                 id="mac-lyrics-font-select"
                 name="lyricsFont"
-                className="mac-select"
+                className="mac-select mac-select-wide"
                 disabled={isNativeLyricsStyle}
-                value={settings.lyricsFont}
-                onChange={(e) => onChange({ lyricsFont: e.target.value as LyricsFont })}
+                value={isNativeLyricsStyle ? 'sf_pro' : selectedFontValue}
+                onChange={(e) => onSelectLyricsFont(e.target.value as LyricsFont | 'auto')}
               >
+                <option value="auto">Auto ({smartFontLabel})</option>
                 {LYRICS_FONTS.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.label}
@@ -339,8 +347,8 @@ export function MacSettingsPopover({
             </div>
             <GlassHoverSlider
               value={settings.lyricsSize}
-              min={0.7}
-              max={1.45}
+              min={0.75}
+              max={1.55}
               step={0.05}
               ariaLabel="Lyrics text size"
               accentColor="var(--apple-blue)"

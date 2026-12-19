@@ -33,6 +33,8 @@ export interface ActiveLyricState {
   activeLine: TimedLyricLine | null;
   prevLine: TimedLyricLine | null;
   nextLine: TimedLyricLine | null;
+  waitingForLyrics: boolean;
+  nextCueInSec: number | null;
 }
 
 function parseTagTime(minsStr: string, secsStr: string, fracStr?: string): number {
@@ -109,8 +111,10 @@ export function buildTimedLines(lines: LrcLine[], totalDuration = 0): TimedLyric
           ? Math.min(6.0, Math.max(1.6, totalDuration - line.time))
           : 4.0;
     const cleanText = line.text.replace(WORD_TAG_RE, '').replace(/\s+/g, ' ').trim();
-    const fallbackEnd = line.time + Math.min(rawSpan, Math.max(1.8, cleanText.split(' ').length * 0.62));
-    const endTime = nextTime !== undefined ? Math.min(nextTime, fallbackEnd) : fallbackEnd;
+    const rawWordCount = Math.max(1, cleanText.split(' ').length);
+    const naturalWindow = Math.max(1.25, rawWordCount * 0.48 + 0.45);
+    const fallbackEnd = line.time + Math.min(rawSpan * 0.92, naturalWindow);
+    const endTime = nextTime !== undefined ? Math.min(nextTime - 0.05, fallbackEnd) : fallbackEnd;
 
     // Check for enhanced LRC word tags (<mm:ss.xx>)
     WORD_TAG_RE.lastIndex = 0;
@@ -150,7 +154,7 @@ export function buildTimedLines(lines: LrcLine[], totalDuration = 0): TimedLyric
     // Standard line LRC: distribute words proportionally by character weight + punctuation pauses
     const rawWords = cleanText.split(/\s+/).filter(Boolean);
     const emphSet = pickEmphasisIndices(rawWords);
-    const singingSpan = Math.max(0.5, (endTime - line.time) * 0.9);
+    const singingSpan = Math.max(0.45, (endTime - line.time) * 0.94);
     const weights = rawWords.map((w) => {
       const base = Math.max(2, w.replace(/[^a-zA-Z0-9]/g, '').length);
       const pause = /[,.;!?]$/.test(w) ? 2.2 : 0;
@@ -196,15 +200,17 @@ export function findActiveLineIndex(
 }
 
 /**
- * Computes active line, active word index, and 0..1 progress values at 60 FPS.
+ * Computes active line, active word index, interlude waiting state, and 0..1 progress values at 60 FPS.
  */
 export function getActiveLyricState(
   timedLines: TimedLyricLine[],
   currentTimeSec: number,
   syncOffsetSec: number
 ): ActiveLyricState {
+  const adjusted = currentTimeSec + syncOffsetSec;
   const lineIndex = findActiveLineIndex(timedLines, currentTimeSec, syncOffsetSec);
   if (lineIndex < 0) {
+    const first = timedLines[0] ?? null;
     return {
       lineIndex: -1,
       wordIndex: -1,
@@ -212,14 +218,26 @@ export function getActiveLyricState(
       lineProgress: 0,
       activeLine: null,
       prevLine: null,
-      nextLine: timedLines[0] ?? null,
+      nextLine: first,
+      waitingForLyrics: Boolean(first),
+      nextCueInSec: first ? Math.max(0, first.time - adjusted) : null,
     };
   }
 
-  const adjusted = currentTimeSec + syncOffsetSec;
   const activeLine = timedLines[lineIndex];
+  const nextLine = lineIndex + 1 < timedLines.length ? timedLines[lineIndex + 1] : null;
   const lineSpan = Math.max(0.2, activeLine.endTime - activeLine.time);
   const lineProgress = Math.max(0, Math.min(1, (adjusted - activeLine.time) / lineSpan));
+
+  // Detect musical interludes (long instrumental gap after a finished line before the next verse)
+  const gapAfterLine = nextLine ? nextLine.time - activeLine.endTime : 0;
+  const untilNext = nextLine ? nextLine.time - adjusted : null;
+  const inInterlude =
+    Boolean(nextLine) &&
+    gapAfterLine >= 4.5 &&
+    adjusted > activeLine.endTime + 1.2 &&
+    untilNext !== null &&
+    untilNext > 0.3;
 
   let wordIndex = 0;
   for (let i = 0; i < activeLine.words.length; i++) {
@@ -241,9 +259,11 @@ export function getActiveLyricState(
     wordIndex,
     wordProgress,
     lineProgress,
-    activeLine,
+    activeLine: inInterlude ? null : activeLine,
     prevLine: lineIndex > 0 ? timedLines[lineIndex - 1] : null,
-    nextLine: lineIndex + 1 < timedLines.length ? timedLines[lineIndex + 1] : null,
+    nextLine,
+    waitingForLyrics: inInterlude,
+    nextCueInSec: inInterlude && untilNext !== null ? Math.max(0, untilNext) : null,
   };
 }
 

@@ -72,6 +72,7 @@ interface VerciLyricsOverlayProps {
   currentTime: number;
   duration: number;
   syncOffset: number;
+  getPlaybackTime?: () => number | null;
 }
 
 interface ResolvedColors {
@@ -804,8 +805,8 @@ function ConstellationScene({
                 y={st.y + (isCurrent ? 44 : i % 2 === 0 ? -16 : 26)}
                 textAnchor="middle"
                 className={isCurrent ? 'verci-constellation-word is-current' : 'verci-constellation-word'}
-                fill={isCurrent ? colors.text : colors.secondary}
-                fillOpacity={isCurrent ? 1 : 0.68}
+                fill={isCurrent ? colors.text : '#f3f3f6'}
+                fillOpacity={isCurrent ? 1 : 0.86}
               >
                 {st.text}
               </text>
@@ -1184,8 +1185,87 @@ function NativeNotificationsScene({
 }
 
 /* ============================================================================
+   MUSICAL WAITING / INTRO / INTERLUDE ANIMATION
+   (Luminous harmonic wave + breathing acoustic halos while music plays before vocals)
+   ============================================================================ */
+
+const WAVE_BARS = [0.42, 0.72, 0.56, 0.94, 1.0, 0.88, 0.62, 0.76, 0.44];
+
+function MusicalWaitingScene({
+  isPlaying,
+  colors,
+  mode,
+  nextCueInSec,
+  time,
+}: {
+  isPlaying: boolean;
+  colors: ResolvedColors;
+  mode: 'waiting' | 'instrumental' | 'loading';
+  nextCueInSec: number | null;
+  time: number;
+}) {
+  const imminent = nextCueInSec !== null && nextCueInSec <= 2.6;
+  const label =
+    mode === 'loading'
+      ? 'Syncing lyrics'
+      : mode === 'instrumental'
+        ? 'Instrumental'
+        : !isPlaying
+          ? 'Press play for synced lyrics'
+          : imminent
+            ? 'Vocals coming in'
+            : nextCueInSec !== null && nextCueInSec >= 1
+              ? `Music · vocals in ${Math.ceil(nextCueInSec)}s`
+              : 'Music playing';
+
+  return (
+    <div
+      className={`verci-music-wait ${isPlaying ? 'is-playing' : 'is-paused'} ${imminent ? 'is-imminent' : ''}`}
+      aria-label={label}
+    >
+      <div className="verci-wait-halos" aria-hidden="true">
+        <span className="verci-wait-ring is-outer" style={{ borderColor: colors.highlight }} />
+        <span className="verci-wait-ring is-inner" style={{ borderColor: colors.text }} />
+      </div>
+
+      <div className="verci-wait-bars" aria-hidden="true">
+        {WAVE_BARS.map((amp, i) => {
+          const phase = i * 0.72;
+          const liveHeight = isPlaying
+            ? 0.28 +
+              amp *
+                (0.42 +
+                  0.3 * Math.sin(time * (imminent ? 6.4 : 4.2) + phase) +
+                  0.14 * Math.cos(time * 2.5 - phase * 1.4))
+            : 0.22 + amp * 0.22;
+          return (
+            <span
+              key={i}
+              className="verci-wait-bar"
+              style={{
+                transform: `scaleY(${Math.max(0.18, Math.min(1.18, liveHeight)).toFixed(3)})`,
+                background: `linear-gradient(180deg, ${colors.text} 0%, ${colors.highlight} 100%)`,
+                boxShadow: isPlaying ? `0 0 18px ${colors.highlight}66` : 'none',
+              }}
+            />
+          );
+        })}
+      </div>
+
+      <div className="verci-wait-caption">
+        <span className="verci-wait-dot" style={{ backgroundColor: colors.highlight }} />
+        <span>{label}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
    MAIN FULL-SCREEN ARTWORK OVERLAY COMPONENT
    ============================================================================ */
+
+// Small visual lead (+120ms) so word entrance animations hit right on the vocal attack
+const VISUAL_ATTACK_LEAD_SEC = 0.12;
 
 export function VerciLyricsOverlay({
   visible,
@@ -1204,24 +1284,54 @@ export function VerciLyricsOverlay({
   currentTime,
   duration,
   syncOffset,
+  getPlaybackTime,
 }: VerciLyricsOverlayProps) {
-  // Smooth 60 FPS playback clock interpolated between YouTube player ticks
-  const anchorRef = useRef({ baseTime: currentTime, atMs: performance.now() });
+  // Drift-free 60 FPS playback clock synchronized directly to YouTube player ticks
+  const anchorRef = useRef({ rawTime: currentTime, atMs: performance.now() });
+  const getPlaybackTimeRef = useRef(getPlaybackTime);
+  getPlaybackTimeRef.current = getPlaybackTime;
   const [smoothTime, setSmoothTime] = useState(currentTime);
+  const [animClock, setAnimClock] = useState(0);
+
+  // Snap immediately on track switches, paused state, or explicit seeks
+  const lastTrackIdRef = useRef(track.id);
+  useEffect(() => {
+    const trackChanged = lastTrackIdRef.current !== track.id;
+    lastTrackIdRef.current = track.id;
+    const delta = Math.abs(currentTime - anchorRef.current.rawTime);
+    if (trackChanged || !isPlaying || delta > 0.65) {
+      anchorRef.current = { rawTime: currentTime, atMs: performance.now() };
+      setSmoothTime(currentTime);
+    }
+  }, [currentTime, isPlaying, track.id]);
 
   useEffect(() => {
-    anchorRef.current = { baseTime: currentTime, atMs: performance.now() };
-    setSmoothTime(currentTime);
-  }, [currentTime, track.id]);
-
-  useEffect(() => {
-    if (!visible || !isPlaying) return;
+    if (!visible) return;
     let rafId = 0;
+    const startMs = performance.now();
+
     const tick = (nowMs: number) => {
       rafId = window.requestAnimationFrame(tick);
-      const elapsed = Math.min(0.4, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
-      setSmoothTime(anchorRef.current.baseTime + elapsed);
+      setAnimClock((nowMs - startMs) / 1000);
+
+      const live = getPlaybackTimeRef.current?.();
+      if (typeof live === 'number' && Number.isFinite(live)) {
+        const diff = live - anchorRef.current.rawTime;
+        // Re-anchor whenever YouTube's internal clock advances or seeks backward
+        if (Math.abs(diff) > 0.004) {
+          anchorRef.current = { rawTime: live, atMs: nowMs };
+        }
+      }
+
+      if (isPlaying) {
+        // Interpolate smoothly between YouTube's ~200ms steps without overshooting on stalls
+        const elapsed = Math.min(0.28, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
+        setSmoothTime(anchorRef.current.rawTime + elapsed);
+      } else {
+        setSmoothTime(anchorRef.current.rawTime);
+      }
     };
+
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
   }, [visible, isPlaying]);
@@ -1232,7 +1342,7 @@ export function VerciLyricsOverlay({
   }, [lyrics?.syncedLyrics, duration, track.duration]);
 
   const lyricState = useMemo(
-    () => getActiveLyricState(timedLines, smoothTime, syncOffset),
+    () => getActiveLyricState(timedLines, smoothTime, syncOffset + VISUAL_ATTACK_LEAD_SEC),
     [timedLines, smoothTime, syncOffset]
   );
 
@@ -1261,31 +1371,30 @@ export function VerciLyricsOverlay({
 
   const meta = VERCI_STYLE_MAP[style];
   const fontStack = meta.usesNativeColors ? LYRICS_FONT_STACK.sf_pro : LYRICS_FONT_STACK[font];
-  const clampedScale = Math.max(0.7, Math.min(1.45, size));
+  const clampedScale = Math.max(0.75, Math.min(1.55, size));
 
   const renderStyleScene = () => {
     if (loading) {
       return (
-        <div className="verci-ambient-state">
-          <div className="instrumental-dots" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
+        <MusicalWaitingScene
+          isPlaying={isPlaying}
+          colors={colors}
+          mode="loading"
+          nextCueInSec={null}
+          time={animClock}
+        />
       );
     }
 
     if (lyrics?.instrumental) {
       return (
-        <div className="verci-ambient-state">
-          <div className="instrumental-dots" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-          <span className="verci-status-label">Instrumental</span>
-        </div>
+        <MusicalWaitingScene
+          isPlaying={isPlaying}
+          colors={colors}
+          mode="instrumental"
+          nextCueInSec={null}
+          time={animClock}
+        />
       );
     }
 
@@ -1304,25 +1413,33 @@ export function VerciLyricsOverlay({
           </div>
         );
       }
-      return null;
+      return (
+        <MusicalWaitingScene
+          isPlaying={isPlaying}
+          colors={colors}
+          mode="instrumental"
+          nextCueInSec={null}
+          time={animClock}
+        />
+      );
     }
 
-    // Intro before first lyric line
-    if (!lyricState.activeLine) {
+    // Intro before first lyric line OR instrumental interlude between verses
+    if (!lyricState.activeLine || lyricState.waitingForLyrics) {
       return (
-        <div className="verci-ambient-state">
-          <div className="instrumental-dots" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
+        <MusicalWaitingScene
+          isPlaying={isPlaying}
+          colors={colors}
+          mode="waiting"
+          nextCueInSec={lyricState.nextCueInSec}
+          time={animClock}
+        />
       );
     }
 
     switch (style) {
       case 'ship':
-        return <ShipScene state={lyricState} colors={colors} time={smoothTime} />;
+        return <ShipScene state={lyricState} colors={colors} time={animClock} />;
       case 'fisheye':
         return <FisheyeScene state={lyricState} colors={colors} withIcons={false} />;
       case 'visual':

@@ -226,6 +226,14 @@ export const LYRICS_FONT_STACK: Record<LyricsFont, string> = LYRICS_FONTS.reduce
   {} as Record<LyricsFont, string>
 );
 
+export const LYRICS_FONT_LABELS: Record<LyricsFont, string> = LYRICS_FONTS.reduce(
+  (acc, f) => {
+    acc[f.id] = f.label;
+    return acc;
+  },
+  {} as Record<LyricsFont, string>
+);
+
 export type WordIconKey =
   | 'flame'
   | 'waves'
@@ -313,7 +321,72 @@ export interface SmartLyricsInput {
 
 export interface SmartLyricsDecision {
   style: LyricsStyle;
+  font: LyricsFont;
   reason: string;
+}
+
+const SERIF_MOOD_RE =
+  /\b(ballad|piano|acoustic|orchestra|love|soul|romance|moon|dream|nocturne|classic|velvet|slow|midnight)\b/i;
+const GEOMETRIC_MOOD_RE =
+  /\b(synth|retro|neon|cyber|city|lights|electric|blinding|future|disco|daft|punk|drive|night|turbo|rave|fa fa fa)\b/i;
+const ROUNDED_MOOD_RE =
+  /\b(happy|summer|sun|safe|sound|funk|groove|bounce|magic|pop|indie|smile|shine|rainbow|vibe)\b/i;
+const BOLD_SWISS_RE =
+  /\b(rap|hip|trap|bass|hard|fire|burn|wild|club|drill|rock|rage|power|operation|mole|mafia|gang)\b/i;
+
+/**
+ * Auto-picks one of Verci's 7 typefaces to complement the chosen lyrics style and music mood.
+ */
+export function chooseSmartLyricsFont(
+  style: LyricsStyle,
+  track: Track,
+  palette: RimPalette,
+  bpm: number | null
+): LyricsFont {
+  if (VERCI_STYLE_MAP[style].usesNativeColors) {
+    return 'sf_pro';
+  }
+
+  const text = `${track.title} ${track.artist} ${track.album}`;
+  const [, s1, v1] = rgbToHsv(palette.hot[0], palette.hot[1], palette.hot[2]);
+  const [, s2, v2] = rgbToHsv(palette.deep[0], palette.deep[1], palette.deep[2]);
+  const avgSat = (s1 + s2) * 0.5;
+  const avgVal = (v1 + v2) * 0.5;
+
+  if (style === 'constellation') {
+    return avgVal < 0.48 || SERIF_MOOD_RE.test(text) ? 'didot' : 'new_york';
+  }
+  if (style === 'branches') {
+    return 'new_york';
+  }
+  if (style === 'web') {
+    return BOLD_SWISS_RE.test(text) ? 'helvetica_neue' : 'futura';
+  }
+  if (style === 'codestyle' || style === 'codestyle_visual') {
+    return 'sf_pro';
+  }
+
+  if (BOLD_SWISS_RE.test(text)) {
+    return style === 'ship' ? 'futura' : 'helvetica_neue';
+  }
+  if (GEOMETRIC_MOOD_RE.test(text) || (bpm !== null && bpm >= 122)) {
+    return style === 'fisheye' || style === 'fisheye_visual' ? 'futura' : 'avenir_next';
+  }
+  if (ROUNDED_MOOD_RE.test(text)) {
+    return style === 'visual' || style === 'fisheye_visual' ? 'sf_rounded' : 'avenir_next';
+  }
+  if (SERIF_MOOD_RE.test(text) || (bpm !== null && bpm <= 88)) {
+    return avgSat < 0.45 ? 'didot' : 'new_york';
+  }
+
+  const seed = hashString(`font:${track.id}:${style}`);
+  const pool: LyricsFont[] =
+    style === 'visual'
+      ? ['sf_rounded', 'avenir_next', 'sf_pro']
+      : style === 'ship'
+        ? ['futura', 'avenir_next', 'helvetica_neue']
+        : ['helvetica_neue', 'futura', 'sf_pro', 'didot'];
+  return pool[seed % pool.length];
 }
 
 const CONSTELLATION_RE =
@@ -355,6 +428,12 @@ function hueDistance(h1: number, h2: number): number {
  */
 export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDecision {
   const { track, palette, bpm, lyricsSample = '', instrumental = false } = input;
+  const pick = (style: LyricsStyle, reason: string): SmartLyricsDecision => ({
+    style,
+    font: chooseSmartLyricsFont(style, track, palette, bpm),
+    reason,
+  });
+
   const metaText = `${track.title} ${track.artist} ${track.album}`;
   const fullText = `${metaText} ${lyricsSample.slice(0, 900)}`;
 
@@ -377,75 +456,75 @@ export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDeci
   const iconDensity = sampleWordCount > 12 ? iconMatches / sampleWordCount : 0;
 
   if (instrumental) {
-    return { style: 'constellation', reason: 'Instrumental ambient drift' };
+    return pick('constellation', 'Instrumental ambient drift');
   }
 
   // 1. Strong thematic metadata cues first (so iconic tracks feel tailored)
   if (MONEY_RE.test(metaText)) {
-    return { style: 'native_money', reason: 'Wallet & luxury lyrical theme' };
+    return pick('native_money', 'Wallet & luxury lyrical theme');
   }
   if (CODESTYLE_RE.test(metaText)) {
     return iconDensity >= 0.12
-      ? { style: 'codestyle_visual', reason: 'Electronic synth & rich imagery' }
-      : { style: 'codestyle', reason: 'Electronic / digital aesthetic' };
+      ? pick('codestyle_visual', 'Electronic synth & rich imagery')
+      : pick('codestyle', 'Electronic / digital aesthetic');
   }
   if (CONSTELLATION_RE.test(metaText)) {
-    return { style: 'constellation', reason: 'Nocturnal / celestial atmosphere' };
+    return pick('constellation', 'Nocturnal / celestial atmosphere');
   }
   if (MAP_RE.test(metaText) && !WEB_RE.test(metaText)) {
-    return { style: 'native_map', reason: 'City & journey storytelling' };
+    return pick('native_map', 'City & journey storytelling');
   }
   if (WEB_RE.test(metaText)) {
-    return { style: 'web', reason: 'Dark atmospheric tension' };
+    return pick('web', 'Dark atmospheric tension');
   }
   if (MESSAGES_RE.test(metaText)) {
-    return { style: 'native_messages', reason: 'Conversational & personal tone' };
+    return pick('native_messages', 'Conversational & personal tone');
   }
   if (BRANCHES_RE.test(metaText)) {
-    return { style: 'branches', reason: 'Organic acoustic phrasing' };
+    return pick('branches', 'Organic acoustic phrasing');
   }
   if (NOTIFICATIONS_RE.test(metaText)) {
-    return { style: 'native_notifications', reason: 'Time & lock-screen motif' };
+    return pick('native_notifications', 'Time & lock-screen motif');
   }
 
   // 2. Live BPM when Beat Sync is active
   if (bpm !== null && bpm >= 55 && bpm <= 220) {
     if (bpm >= 132) {
       return iconDensity >= 0.14
-        ? { style: 'fisheye_visual', reason: `High-tempo imagery · ${bpm} BPM` }
-        : { style: 'fisheye', reason: `High-energy pulse · ${bpm} BPM` };
+        ? pick('fisheye_visual', `High-tempo imagery · ${bpm} BPM`)
+        : pick('fisheye', `High-energy pulse · ${bpm} BPM`);
     }
     if (bpm >= 112) {
-      return { style: 'ship', reason: `Driving 3D kinetic groove · ${bpm} BPM` };
+      return pick('ship', `Driving 3D kinetic groove · ${bpm} BPM`);
     }
     if (bpm >= 92) {
       return iconDensity >= 0.13
-        ? { style: 'visual', reason: `Mid-tempo visual groove · ${bpm} BPM` }
-        : { style: 'native_messages', reason: `Conversational mid-tempo · ${bpm} BPM` };
+        ? pick('visual', `Mid-tempo visual groove · ${bpm} BPM`)
+        : pick('native_messages', `Conversational mid-tempo · ${bpm} BPM`);
     }
     return avgVal < 0.45
-      ? { style: 'constellation', reason: `Slow nocturnal tempo · ${bpm} BPM` }
-      : { style: 'branches', reason: `Relaxed lyrical flow · ${bpm} BPM` };
+      ? pick('constellation', `Slow nocturnal tempo · ${bpm} BPM`)
+      : pick('branches', `Relaxed lyrical flow · ${bpm} BPM`);
   }
 
   // 3. Lyric imagery density -> Visual / Fisheye Visual
   if (iconDensity >= 0.16) {
     return KINETIC_HIGH_RE.test(fullText) || avgSat >= 0.58
-      ? { style: 'fisheye_visual', reason: 'Vivid imagery & kinetic energy' }
-      : { style: 'visual', reason: 'Rich visual lyric imagery' };
+      ? pick('fisheye_visual', 'Vivid imagery & kinetic energy')
+      : pick('visual', 'Rich visual lyric imagery');
   }
 
   // 4. Secondary lyric-body cues
   if (KINETIC_HIGH_RE.test(metaText)) {
     return spread >= 0.22
-      ? { style: 'ship', reason: 'Upbeat 3D kinetic typography' }
-      : { style: 'fisheye', reason: 'Punchy kinetic lens bounce' };
+      ? pick('ship', 'Upbeat 3D kinetic typography')
+      : pick('fisheye', 'Punchy kinetic lens bounce');
   }
   if (CONSTELLATION_RE.test(fullText) && avgVal < 0.5) {
-    return { style: 'constellation', reason: 'Starlit mood & dark cover' };
+    return pick('constellation', 'Starlit mood & dark cover');
   }
   if (MESSAGES_RE.test(fullText) && avgSat < 0.55) {
-    return { style: 'native_messages', reason: 'Intimate dialogue lyrics' };
+    return pick('native_messages', 'Intimate dialogue lyrics');
   }
 
   // 5. Artwork palette + deterministic track tie-breaker across rich families
@@ -453,12 +532,12 @@ export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDeci
   if (avgVal < 0.34) {
     const darkPool: LyricsStyle[] = ['constellation', 'web', 'codestyle', 'native_notifications'];
     const picked = darkPool[seed % darkPool.length];
-    return { style: picked, reason: 'Moody low-key artwork palette' };
+    return pick(picked, 'Moody low-key artwork palette');
   }
   if (avgSat >= 0.55 && spread >= 0.24) {
     const vividPool: LyricsStyle[] = ['ship', 'fisheye', 'visual', 'fisheye_visual'];
     const picked = vividPool[seed % vividPool.length];
-    return { style: picked, reason: 'Vibrant contrasting album cover' };
+    return pick(picked, 'Vibrant contrasting album cover');
   }
   const balancedPool: LyricsStyle[] = [
     'ship',
@@ -469,5 +548,5 @@ export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDeci
     'native_notifications',
   ];
   const picked = balancedPool[seed % balancedPool.length];
-  return { style: picked, reason: 'Balanced artwork & track pacing' };
+  return pick(picked, 'Balanced artwork & track pacing');
 }

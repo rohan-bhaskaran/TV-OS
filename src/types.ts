@@ -77,7 +77,7 @@ export const DEFAULT_SETTINGS: LumnSettings = {
   ambientColor2: '#7333e6',
   lyricsEnabled: true,
   lyricsFont: 'sf_pro',
-  lyricsSize: 1.0,
+  lyricsSize: 1.15,
   lyricsMatchAlbumColor: true,
   lyricsTextColor: '#e5e5e0',
   lyricsHighlightColor: '#e89f96',
