@@ -682,10 +682,17 @@ export function App() {
         }
         setVolumeOpen(false);
       } else if (e.key === 's' || e.key === 'S') {
-        setSettingsOpen((v) => !v);
+        setSettingsOpen((v) => {
+          if (!v) setLibraryOpen(false);
+          return !v;
+        });
         setVolumeOpen(false);
       } else if (e.key === 'm' || e.key === 'M') {
-        setLibraryOpen((v) => !v);
+        setLibraryOpen((v) => {
+          if (!v) setSettingsOpen(false);
+          return !v;
+        });
+        setVolumeOpen(false);
       } else if (e.key === 'o' || e.key === 'O') {
         toggleOrientation();
       } else if (e.key === 'e' || e.key === 'E') {
@@ -1118,7 +1125,10 @@ export function App() {
             data-settings-trigger="true"
             className={`mac-settings-pill liquid-glass-pill ${settingsOpen ? 'is-active' : ''}`}
             onClick={() => {
-              setSettingsOpen((v) => !v);
+              setSettingsOpen((v) => {
+                if (!v) setLibraryOpen(false);
+                return !v;
+              });
               setVolumeOpen(false);
             }}
           >
@@ -1131,7 +1141,10 @@ export function App() {
             active={libraryOpen}
             data-library-trigger="true"
             onClick={() => {
-              setLibraryOpen((v) => !v);
+              setLibraryOpen((v) => {
+                if (!v) setSettingsOpen(false);
+                return !v;
+              });
               setVolumeOpen(false);
             }}
             title="YouTube Music Library (M)"
@@ -1232,6 +1245,7 @@ export function App() {
         shuffleEnabled={shuffleEnabled}
         repeatMode={repeatMode}
         onSelectTrack={handleSelectTrack}
+        onTogglePlay={togglePlay}
         onPlayNext={handlePlayNext}
         onAddToQueue={handleAddToQueue}
         onRemoveFromQueue={handleRemoveFromQueue}

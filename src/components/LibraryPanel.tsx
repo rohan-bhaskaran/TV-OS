@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ChevronLeft,
+  Disc3,
   Heart,
   Home,
   Library,
@@ -9,6 +10,7 @@ import {
   ListPlus,
   LogIn,
   LogOut,
+  Pause,
   Play,
   Radio,
   RefreshCw,
@@ -38,6 +40,7 @@ interface LibraryPanelProps {
   shuffleEnabled: boolean;
   repeatMode: RepeatMode;
   onSelectTrack: (track: Track, queue?: Track[]) => void;
+  onTogglePlay: () => void;
   onPlayNext: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
   onRemoveFromQueue: (trackId: string) => void;
@@ -86,6 +89,7 @@ export function LibraryPanel({
   shuffleEnabled,
   repeatMode,
   onSelectTrack,
+  onTogglePlay,
   onPlayNext,
   onAddToQueue,
   onRemoveFromQueue,
@@ -110,6 +114,7 @@ export function LibraryPanel({
   const [searchInput, setSearchInput] = useState('');
   const [autocomplete, setAutocomplete] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
   const [searchTracks, setSearchTracks] = useState<Track[]>([]);
   const [lastQuery, setLastQuery] = useState('');
 
@@ -117,6 +122,9 @@ export function LibraryPanel({
   const [error, setError] = useState<string | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const typedQueryRef = useRef('');
+  const skipAutocompleteRef = useRef(false);
 
   // Dismiss sheet when clicking outside (matching Settings popover behavior)
   useEffect(() => {
@@ -132,6 +140,29 @@ export function LibraryPanel({
     return () => window.removeEventListener('mousedown', onOutside);
   }, [open, onClose]);
 
+  // Press "/" while the sheet is open to jump straight to search
+  useEffect(() => {
+    if (!open) return;
+    const onSlash = (e: KeyboardEvent) => {
+      if (
+        e.key !== '/' ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+      setShowSuggestions(true);
+    };
+    window.addEventListener('keydown', onSlash);
+    return () => window.removeEventListener('keydown', onSlash);
+  }, [open]);
+
   // Close autocomplete popover on outside click
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -145,9 +176,14 @@ export function LibraryPanel({
 
   // Live debounced YouTube search autocomplete
   useEffect(() => {
+    if (skipAutocompleteRef.current) {
+      skipAutocompleteRef.current = false;
+      return;
+    }
     const trimmed = searchInput.trim();
     if (!open || trimmed.length < 2 || extractYouTubeVideoId(trimmed)) {
       setAutocomplete([]);
+      setActiveSuggestionIdx(-1);
       return;
     }
     let active = true;
@@ -155,10 +191,16 @@ export function LibraryPanel({
       fetch(`/api/ytmusic/autocomplete?q=${encodeURIComponent(trimmed)}`)
         .then((r) => r.json())
         .then((d: { suggestions?: string[] }) => {
-          if (active) setAutocomplete(Array.isArray(d.suggestions) ? d.suggestions : []);
+          if (active) {
+            setAutocomplete(Array.isArray(d.suggestions) ? d.suggestions : []);
+            setActiveSuggestionIdx(-1);
+          }
         })
         .catch(() => {
-          if (active) setAutocomplete([]);
+          if (active) {
+            setAutocomplete([]);
+            setActiveSuggestionIdx(-1);
+          }
         });
     }, 180);
     return () => {
@@ -289,7 +331,17 @@ export function LibraryPanel({
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void runSearchOrUrl(searchInput);
+    const chosen =
+      showSuggestions && activeSuggestionIdx >= 0 && autocomplete[activeSuggestionIdx]
+        ? autocomplete[activeSuggestionIdx]
+        : searchInput;
+    if (chosen !== searchInput) {
+      skipAutocompleteRef.current = true;
+      setSearchInput(chosen);
+      typedQueryRef.current = chosen;
+    }
+    setActiveSuggestionIdx(-1);
+    void runSearchOrUrl(chosen);
   };
 
   const playShuffled = (tracks: Track[]) => {
@@ -320,6 +372,84 @@ export function LibraryPanel({
 
   if (!open) return null;
 
+  const currentArtSrc = `/api/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`;
+
+  const renderSkeletonRows = (count = 5) => (
+    <ul className="ytm-track-list" aria-hidden="true">
+      {Array.from({ length: count }).map((_, i) => (
+        <li key={i} className="ytm-skeleton-row">
+          <div className="ytm-skeleton-thumb" />
+          <div className="ytm-skeleton-lines">
+            <div className="ytm-skeleton-line is-title" />
+            <div className="ytm-skeleton-line is-sub" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+
+  const renderNowPlayingHero = () => (
+    <section className="ytm-hero-card" aria-label="Now playing">
+      <div
+        className="ytm-hero-backdrop"
+        style={{ backgroundImage: `url("${currentArtSrc}")` }}
+        aria-hidden="true"
+      />
+      <div className="ytm-hero-content">
+        <button
+          type="button"
+          className="ytm-hero-art-btn"
+          onClick={onTogglePlay}
+          aria-label={isPlaying ? `Pause ${currentTrack.title}` : `Play ${currentTrack.title}`}
+        >
+          <img src={currentArtSrc} alt="" className="ytm-hero-art" />
+          <span className="ytm-hero-art-overlay" aria-hidden="true">
+            {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+          </span>
+        </button>
+
+        <div className="ytm-hero-meta">
+          <div className="ytm-hero-eyebrow">
+            <span className={`ytm-live-dot ${isPlaying ? 'is-live' : ''}`} />
+            <span>{isPlaying ? 'Now Playing' : 'Paused'}</span>
+          </div>
+          <div className="ytm-hero-title">{currentTrack.title}</div>
+          <div className="ytm-hero-sub">
+            {currentTrack.artist}
+            {currentTrack.album && currentTrack.album !== 'YouTube Music'
+              ? ` · ${currentTrack.album}`
+              : ''}
+          </div>
+        </div>
+
+        <div className="ytm-hero-actions">
+          <button
+            type="button"
+            className="ytm-hero-play-btn"
+            onClick={onTogglePlay}
+            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+          >
+            {isPlaying ? (
+              <Pause size={15} fill="currentColor" />
+            ) : (
+              <Play size={15} fill="currentColor" className="play-nudge" />
+            )}
+          </button>
+          <button
+            type="button"
+            className="ytm-hero-radio-btn"
+            onClick={() => onStartRadio(currentTrack)}
+            title="Start radio from current track"
+            aria-label="Start radio from current track"
+          >
+            <Radio size={14} />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+
   const renderTrackRow = (
     track: Track,
     sourceList: Track[],
@@ -333,7 +463,7 @@ export function LibraryPanel({
         <button
           type="button"
           className="ytm-row-main"
-          onClick={() => onSelectTrack(track, sourceList)}
+          onClick={() => (active ? onTogglePlay() : onSelectTrack(track, sourceList))}
         >
           <div className="ytm-thumb-wrap">
             <img
@@ -350,59 +480,59 @@ export function LibraryPanel({
                   <span />
                 </span>
               ) : (
-                <Play size={14} fill="currentColor" />
+                <Play size={14} fill="currentColor" className="play-nudge" />
               )}
             </span>
           </div>
 
           <div className="ytm-row-meta">
             <span className="ytm-row-title">{track.title}</span>
-            <span className="ytm-row-sub">
-              {track.artist}
-              {durStr ? ` · ${durStr}` : ''}
-            </span>
+            <span className="ytm-row-sub">{track.artist}</span>
           </div>
         </button>
 
-        <div className="ytm-row-actions">
-          <button
-            type="button"
-            className="ytm-mini-btn"
-            onClick={() => onPlayNext(track)}
-            title="Play next"
-            aria-label={`Play ${track.title} next`}
-          >
-            <ListEnd size={14} />
-          </button>
-          <button
-            type="button"
-            className="ytm-mini-btn"
-            onClick={() => onAddToQueue(track)}
-            title="Add to queue"
-            aria-label={`Add ${track.title} to queue`}
-          >
-            <ListPlus size={14} />
-          </button>
-          <button
-            type="button"
-            className="ytm-mini-btn"
-            onClick={() => onStartRadio(track)}
-            title="Start radio mix"
-            aria-label={`Start radio from ${track.title}`}
-          >
-            <Radio size={14} />
-          </button>
-          {opts?.removable && (
+        <div className="ytm-row-tail">
+          {durStr && <span className="ytm-row-dur">{durStr}</span>}
+          <div className="ytm-row-actions">
             <button
               type="button"
-              className="ytm-mini-btn is-danger"
-              onClick={() => onRemoveFromQueue(track.id)}
-              title="Remove from queue"
-              aria-label={`Remove ${track.title} from queue`}
+              className="ytm-mini-btn"
+              onClick={() => onPlayNext(track)}
+              title="Play next"
+              aria-label={`Play ${track.title} next`}
             >
-              <X size={14} />
+              <ListEnd size={14} />
             </button>
-          )}
+            <button
+              type="button"
+              className="ytm-mini-btn"
+              onClick={() => onAddToQueue(track)}
+              title="Add to queue"
+              aria-label={`Add ${track.title} to queue`}
+            >
+              <ListPlus size={14} />
+            </button>
+            <button
+              type="button"
+              className="ytm-mini-btn"
+              onClick={() => onStartRadio(track)}
+              title="Start radio mix"
+              aria-label={`Start radio from ${track.title}`}
+            >
+              <Radio size={14} />
+            </button>
+            {opts?.removable && (
+              <button
+                type="button"
+                className="ytm-mini-btn is-danger"
+                onClick={() => onRemoveFromQueue(track.id)}
+                title="Remove from queue"
+                aria-label={`Remove ${track.title} from queue`}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
       </li>
     );
@@ -410,13 +540,26 @@ export function LibraryPanel({
 
   return (
     <aside ref={sheetRef} className="ytm-sheet liquid-glass" aria-label="YouTube Music">
+      {/* Ambient album-tinted aurora wash */}
+      <div className="ytm-ambient-glow" aria-hidden="true" />
+
       {/* Top Brand + Account Header */}
       <div className="ytm-header">
         <div className="ytm-brand">
           <span className="ytm-logo-badge" aria-hidden="true">
-            <Play size={11} fill="#ffffff" />
+            <span className="ytm-logo-ring" />
+            <Play size={10} fill="#ffffff" className="play-nudge" />
           </span>
-          <span className="ytm-brand-name">YouTube Music</span>
+          <div className="ytm-brand-text">
+            <span className="ytm-brand-name">YouTube Music</span>
+            <span className="ytm-brand-status">
+              {upcomingTracks.length > 0
+                ? `${upcomingTracks.length} up next`
+                : autoplayEnabled
+                  ? 'Autoplay radio ready'
+                  : 'Ambient library'}
+            </span>
+          </div>
         </div>
 
         <div className="ytm-header-right">
@@ -438,7 +581,7 @@ export function LibraryPanel({
                 title="Sign out"
                 aria-label="Sign out"
               >
-                <LogOut size={13} />
+                <LogOut size={12} />
               </button>
             </div>
           ) : auth.configured ? (
@@ -448,57 +591,124 @@ export function LibraryPanel({
             </a>
           ) : null}
 
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close YouTube Music">
-            <X size={16} />
+          <button
+            type="button"
+            className="ytm-close-btn"
+            onClick={onClose}
+            title="Close (Esc)"
+            aria-label="Close YouTube Music"
+          >
+            <X size={15} />
           </button>
         </div>
       </div>
 
-      {/* Unified Instant Search & Link Bar with Live Autocomplete */}
+      {/* Unified Capsule Search & Link Bar with Live Autocomplete */}
       <div className="ytm-search-bar-wrap" ref={searchWrapRef}>
         <form className="ytm-search-form" onSubmit={handleSearchSubmit}>
           <Search size={15} className="ytm-search-icon" aria-hidden="true" />
           <input
+            ref={searchInputRef}
             id="ytm-global-search"
             name="ytmSearch"
             type="text"
+            role="combobox"
+            aria-expanded={showSuggestions && autocomplete.length > 0}
+            aria-controls="ytm-autocomplete-list"
+            aria-activedescendant={
+              activeSuggestionIdx >= 0 ? `ytm-auto-opt-${activeSuggestionIdx}` : undefined
+            }
             autoComplete="off"
-            placeholder="Search songs, artists, or paste a YouTube Music link…"
+            placeholder="Search songs, artists, or paste a link…"
             value={searchInput}
             onFocus={() => setShowSuggestions(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && autocomplete.length > 0) {
+                e.preventDefault();
+                setShowSuggestions(true);
+                const nextIdx =
+                  activeSuggestionIdx < autocomplete.length - 1 ? activeSuggestionIdx + 1 : 0;
+                setActiveSuggestionIdx(nextIdx);
+                skipAutocompleteRef.current = true;
+                setSearchInput(autocomplete[nextIdx]);
+              } else if (e.key === 'ArrowUp' && autocomplete.length > 0) {
+                e.preventDefault();
+                setShowSuggestions(true);
+                if (activeSuggestionIdx === 0) {
+                  setActiveSuggestionIdx(-1);
+                  skipAutocompleteRef.current = true;
+                  setSearchInput(typedQueryRef.current);
+                } else {
+                  const nextIdx =
+                    activeSuggestionIdx < 0 ? autocomplete.length - 1 : activeSuggestionIdx - 1;
+                  setActiveSuggestionIdx(nextIdx);
+                  skipAutocompleteRef.current = true;
+                  setSearchInput(autocomplete[nextIdx]);
+                }
+              } else if (e.key === 'Escape') {
+                setShowSuggestions(false);
+                setActiveSuggestionIdx(-1);
+                e.currentTarget.blur();
+              }
+            }}
             onChange={(e) => {
-              setSearchInput(e.target.value);
+              const nextVal = e.target.value;
+              typedQueryRef.current = nextVal;
+              setSearchInput(nextVal);
+              setActiveSuggestionIdx(-1);
               setShowSuggestions(true);
             }}
           />
-          {searchInput && (
+          {searchInput ? (
             <button
               type="button"
               className="ytm-clear-input"
               onClick={() => {
+                typedQueryRef.current = '';
                 setSearchInput('');
                 setAutocomplete([]);
+                setActiveSuggestionIdx(-1);
+                searchInputRef.current?.focus();
               }}
               aria-label="Clear search"
             >
-              <X size={13} />
+              <X size={12} />
             </button>
+          ) : (
+            <kbd className="ytm-kbd-hint" aria-hidden="true">
+              /
+            </kbd>
           )}
         </form>
 
         {showSuggestions && autocomplete.length > 0 && (
-          <ul className="ytm-autocomplete" role="listbox" aria-label="Search suggestions">
-            {autocomplete.map((item) => (
-              <li key={item}>
+          <ul
+            id="ytm-autocomplete-list"
+            className="ytm-autocomplete"
+            role="listbox"
+            aria-label="Search suggestions"
+          >
+            {autocomplete.map((item, idx) => (
+              <li
+                key={item}
+                id={`ytm-auto-opt-${idx}`}
+                role="option"
+                aria-selected={idx === activeSuggestionIdx}
+              >
                 <button
                   type="button"
-                  className="ytm-auto-item"
+                  className={`ytm-auto-item ${idx === activeSuggestionIdx ? 'is-highlighted' : ''}`}
+                  onMouseEnter={() => setActiveSuggestionIdx(idx)}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
+                    skipAutocompleteRef.current = true;
+                    typedQueryRef.current = item;
                     setSearchInput(item);
+                    setActiveSuggestionIdx(-1);
                     void runSearchOrUrl(item);
                   }}
                 >
-                  <Search size={13} />
+                  <Search size={13} className="ytm-auto-icon" />
                   <span>{item}</span>
                 </button>
               </li>
@@ -507,62 +717,56 @@ export function LibraryPanel({
         )}
       </div>
 
-      {/* 5-Tab YouTube Music Navigation Bar */}
-      <nav className="ytm-tabs" aria-label="YouTube Music sections">
-        <button
-          type="button"
-          className={`ytm-tab ${tab === 'home' ? 'is-active' : ''}`}
-          onClick={() => setTab('home')}
-        >
-          <Home size={14} />
-          <span>Home</span>
-        </button>
-        <button
-          type="button"
-          className={`ytm-tab ${tab === 'queue' ? 'is-active' : ''}`}
-          onClick={() => setTab('queue')}
-        >
-          <ListMusic size={14} />
-          <span>Up Next</span>
-          <span className="ytm-badge">{upcomingTracks.length}</span>
-        </button>
-        <button
-          type="button"
-          className={`ytm-tab ${tab === 'liked' ? 'is-active' : ''}`}
-          onClick={() => setTab('liked')}
-        >
-          <Heart size={14} />
-          <span>Liked</span>
-        </button>
-        <button
-          type="button"
-          className={`ytm-tab ${tab === 'playlists' ? 'is-active' : ''}`}
-          onClick={() => {
-            setSelectedPlaylist(null);
-            setTab('playlists');
-          }}
-        >
-          <Library size={14} />
-          <span>Playlists</span>
-        </button>
-        <button
-          type="button"
-          className={`ytm-tab ${tab === 'search' ? 'is-active' : ''}`}
-          onClick={() => setTab('search')}
-        >
-          <Search size={14} />
-          <span>Search</span>
-        </button>
-      </nav>
+      {/* Segmented Liquid-Glass Navigation Bar */}
+      <div className="ytm-tabs-wrap">
+        <nav className="ytm-tabs" aria-label="YouTube Music sections">
+          <button
+            type="button"
+            className={`ytm-tab ${tab === 'home' ? 'is-active' : ''}`}
+            onClick={() => setTab('home')}
+          >
+            <Home size={13} />
+            <span>Home</span>
+          </button>
+          <button
+            type="button"
+            className={`ytm-tab ${tab === 'queue' ? 'is-active' : ''}`}
+            onClick={() => setTab('queue')}
+          >
+            <ListMusic size={13} />
+            <span>Queue</span>
+            {upcomingTracks.length > 0 && <span className="ytm-badge">{upcomingTracks.length}</span>}
+          </button>
+          <button
+            type="button"
+            className={`ytm-tab ${tab === 'liked' ? 'is-active' : ''}`}
+            onClick={() => setTab('liked')}
+          >
+            <Heart size={13} />
+            <span>Liked</span>
+          </button>
+          <button
+            type="button"
+            className={`ytm-tab ${tab === 'playlists' ? 'is-active' : ''}`}
+            onClick={() => {
+              setSelectedPlaylist(null);
+              setTab('playlists');
+            }}
+          >
+            <Library size={13} />
+            <span>Playlists</span>
+          </button>
+        </nav>
+      </div>
 
       {/* Main Scrollable Content Area */}
       <div className="ytm-body">
-        {error && <p className="error-text">{error}</p>}
+        {error && <p className="ytm-error-pill">{error}</p>}
 
         {/* ==================== HOME TAB ==================== */}
         {tab === 'home' && (
           <div className="ytm-section-stack">
-            {/* Horizontal Mood / Genre Chips */}
+            {/* Horizontal Mood / Genre Chips with Soft Edge Fade */}
             <div className="ytm-mood-strip" role="tablist" aria-label="Moods and genres">
               {MOOD_CHIPS.map((chip) => (
                 <button
@@ -579,25 +783,27 @@ export function LibraryPanel({
             </div>
 
             {activeMood !== 'for_you' ? (
-              <section className="ytm-block">
+              <section className="ytm-surface-block">
                 <div className="ytm-block-head">
                   <div>
-                    <h3>{MOOD_CHIPS.find((c) => c.id === activeMood)?.label} Mix</h3>
-                    <p>Live YouTube Music picks</p>
+                    <span className="ytm-eyebrow">Curated Mix</span>
+                    <h3>{MOOD_CHIPS.find((c) => c.id === activeMood)?.label}</h3>
                   </div>
                   {moodTracks.length > 0 && (
                     <div className="ytm-head-actions">
                       <button
                         type="button"
-                        className="ytm-pill-action"
+                        className="ytm-pill-action is-accent"
                         onClick={() => onSelectTrack(moodTracks[0], moodTracks)}
                       >
-                        <Play size={12} fill="currentColor" /> Play all
+                        <Play size={11} fill="currentColor" /> Play all
                       </button>
                       <button
                         type="button"
                         className="ytm-pill-action"
                         onClick={() => playShuffled(moodTracks)}
+                        title="Shuffle mix"
+                        aria-label="Shuffle mix"
                       >
                         <Shuffle size={12} />
                       </button>
@@ -605,7 +811,7 @@ export function LibraryPanel({
                   )}
                 </div>
                 {moodLoading ? (
-                  <p className="helper-text">Loading {activeMood} mix…</p>
+                  renderSkeletonRows(6)
                 ) : moodTracks.length === 0 ? (
                   <p className="helper-text">No tracks returned for this mood right now.</p>
                 ) : (
@@ -616,49 +822,61 @@ export function LibraryPanel({
               </section>
             ) : (
               <>
+                {renderNowPlayingHero()}
+
                 {/* Listen Again Horizontal Shelf */}
                 {history.length > 0 && (
                   <section className="ytm-block">
                     <div className="ytm-block-head">
-                      <h3>Listen again</h3>
+                      <div>
+                        <span className="ytm-eyebrow">Recently Played</span>
+                        <h3>Listen again</h3>
+                      </div>
                     </div>
                     <div className="ytm-card-rail">
-                      {history.slice(0, 8).map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className={`ytm-art-card ${t.id === currentTrack.id ? 'is-active' : ''}`}
-                          onClick={() => onSelectTrack(t, history)}
-                        >
-                          <div className="ytm-art-card-img-wrap">
-                            <img
-                              src={`/api/artwork?url=${encodeURIComponent(t.artworkUrl)}`}
-                              alt=""
-                              className="ytm-art-card-img"
-                              loading="lazy"
-                            />
-                            <span className="ytm-card-play">
-                              <Play size={13} fill="currentColor" />
-                            </span>
-                          </div>
-                          <span className="ytm-card-title">{t.title}</span>
-                          <span className="ytm-card-sub">{t.artist}</span>
-                        </button>
-                      ))}
+                      {history.slice(0, 10).map((t) => {
+                        const isCur = t.id === currentTrack.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={`ytm-art-card ${isCur ? 'is-active' : ''}`}
+                            onClick={() => (isCur ? onTogglePlay() : onSelectTrack(t, history))}
+                          >
+                            <div className="ytm-art-card-img-wrap">
+                              <img
+                                src={`/api/artwork?url=${encodeURIComponent(t.artworkUrl)}`}
+                                alt=""
+                                className="ytm-art-card-img"
+                                loading="lazy"
+                              />
+                              <span className="ytm-card-play" aria-hidden="true">
+                                {isCur && isPlaying ? (
+                                  <Pause size={12} fill="currentColor" />
+                                ) : (
+                                  <Play size={12} fill="currentColor" className="play-nudge" />
+                                )}
+                              </span>
+                            </div>
+                            <span className="ytm-card-title">{t.title}</span>
+                            <span className="ytm-card-sub">{t.artist}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </section>
                 )}
 
                 {/* Quick Picks / Live Radio Suggestions from Current Track */}
-                <section className="ytm-block">
+                <section className="ytm-surface-block">
                   <div className="ytm-block-head">
                     <div>
+                      <span className="ytm-eyebrow">Similar to {currentTrack.title}</span>
                       <h3>Quick picks</h3>
-                      <p>Similar to {currentTrack.title}</p>
                     </div>
                     <button
                       type="button"
-                      className="ytm-pill-action"
+                      className="ytm-pill-action is-accent"
                       onClick={() => onStartRadio(currentTrack)}
                     >
                       <Radio size={12} /> Start radio
@@ -666,7 +884,7 @@ export function LibraryPanel({
                   </div>
 
                   {radioLoading && radioSuggestions.length === 0 ? (
-                    <p className="helper-text">Finding similar tracks on YouTube Music…</p>
+                    renderSkeletonRows(5)
                   ) : radioSuggestions.length > 0 ? (
                     <ul className="ytm-track-list">
                       {radioSuggestions.slice(0, 8).map((t) => renderTrackRow(t, radioSuggestions))}
@@ -677,11 +895,11 @@ export function LibraryPanel({
                 </section>
 
                 {/* Featured Mix */}
-                <section className="ytm-block">
+                <section className="ytm-surface-block">
                   <div className="ytm-block-head">
                     <div>
+                      <span className="ytm-eyebrow">Instant Synced Lyrics</span>
                       <h3>Featured mix</h3>
-                      <p>Studio-master tracks with instant synced lyrics</p>
                     </div>
                     <button
                       type="button"
@@ -703,13 +921,15 @@ export function LibraryPanel({
         {/* ==================== UP NEXT / QUEUE & AUTOPLAY TAB ==================== */}
         {tab === 'queue' && (
           <div className="ytm-section-stack">
+            {renderNowPlayingHero()}
+
             <div className="ytm-queue-controls">
               <div className="ytm-autoplay-row">
                 <div>
                   <div className="ytm-auto-title">
-                    <Sparkles size={13} /> Autoplay
+                    <Sparkles size={13} /> Endless Autoplay
                   </div>
-                  <div className="ytm-auto-sub">Keep playing similar tracks when queue ends</div>
+                  <div className="ytm-auto-sub">Stream similar YouTube Music picks after queue ends</div>
                 </div>
                 <LumnSwitch
                   checked={autoplayEnabled}
@@ -752,18 +972,12 @@ export function LibraryPanel({
               </div>
             </div>
 
-            <section className="ytm-block">
+            <section className="ytm-surface-block">
               <div className="ytm-block-head">
-                <h3>Now playing</h3>
-              </div>
-              <ul className="ytm-track-list">
-                {renderTrackRow(currentTrack, queue, { isCurrentRow: true })}
-              </ul>
-            </section>
-
-            <section className="ytm-block">
-              <div className="ytm-block-head">
-                <h3>Up next · {upcomingTracks.length}</h3>
+                <div>
+                  <span className="ytm-eyebrow">Queue</span>
+                  <h3>Up next · {upcomingTracks.length}</h3>
+                </div>
                 {upcomingTracks.length > 0 && (
                   <button type="button" className="ytm-text-btn" onClick={onClearUpcoming}>
                     <Trash2 size={12} /> Clear
@@ -784,11 +998,11 @@ export function LibraryPanel({
             </section>
 
             {autoplayEnabled && autoplayPreview.length > 0 && (
-              <section className="ytm-block">
+              <section className="ytm-surface-block">
                 <div className="ytm-block-head">
                   <div>
+                    <span className="ytm-eyebrow">Queued automatically</span>
                     <h3>Autoplay · Similar tracks</h3>
-                    <p>Queued automatically when Up Next finishes</p>
                   </div>
                 </div>
                 <ul className="ytm-track-list">
@@ -804,14 +1018,15 @@ export function LibraryPanel({
           <div className="ytm-section-stack">
             {!auth.authenticated ? (
               <div className="ytm-auth-empty">
-                <Heart size={28} />
+                <span className="ytm-empty-icon">
+                  <Heart size={24} />
+                </span>
                 <h4>Connect YouTube Music</h4>
                 <p>
-                  Sign in with Google to stream your Liked Songs and personal playlists directly inside
-                  the app.
+                  Sign in with Google to stream your Liked Songs and personal playlists inside TV-OS.
                 </p>
                 {auth.configured ? (
-                  <a href="/api/auth/login" className="action-btn primary-link">
+                  <a href="/api/auth/login" className="ytm-cta-btn">
                     <LogIn size={15} /> Connect YouTube Music
                   </a>
                 ) : (
@@ -822,26 +1037,28 @@ export function LibraryPanel({
                 )}
               </div>
             ) : (
-              <section className="ytm-block">
+              <section className="ytm-surface-block">
                 <div className="ytm-block-head">
                   <div>
-                    <h3>Liked Music</h3>
-                    <p>{likedTracks.length} tracks from your account</p>
+                    <span className="ytm-eyebrow">Your Library</span>
+                    <h3>Liked Music · {likedTracks.length}</h3>
                   </div>
                   <div className="ytm-head-actions">
                     {likedTracks.length > 0 && (
                       <>
                         <button
                           type="button"
-                          className="ytm-pill-action"
+                          className="ytm-pill-action is-accent"
                           onClick={() => onSelectTrack(likedTracks[0], likedTracks)}
                         >
-                          <Play size={12} fill="currentColor" /> Play
+                          <Play size={11} fill="currentColor" /> Play
                         </button>
                         <button
                           type="button"
                           className="ytm-pill-action"
                           onClick={() => playShuffled(likedTracks)}
+                          title="Shuffle liked music"
+                          aria-label="Shuffle liked music"
                         >
                           <Shuffle size={12} />
                         </button>
@@ -858,13 +1075,15 @@ export function LibraryPanel({
                     </button>
                   </div>
                 </div>
-                {busy && <p className="helper-text">Loading liked music…</p>}
-                {!busy && likedTracks.length === 0 && (
+                {busy ? (
+                  renderSkeletonRows(6)
+                ) : likedTracks.length === 0 ? (
                   <p className="helper-text">No liked music tracks found on this account.</p>
+                ) : (
+                  <ul className="ytm-track-list">
+                    {likedTracks.map((t) => renderTrackRow(t, likedTracks))}
+                  </ul>
                 )}
-                <ul className="ytm-track-list">
-                  {likedTracks.map((t) => renderTrackRow(t, likedTracks))}
-                </ul>
               </section>
             )}
           </div>
@@ -875,11 +1094,13 @@ export function LibraryPanel({
           <div className="ytm-section-stack">
             {!auth.authenticated ? (
               <div className="ytm-auth-empty">
-                <Library size={28} />
+                <span className="ytm-empty-icon">
+                  <Library size={24} />
+                </span>
                 <h4>Your YouTube Music Playlists</h4>
                 <p>Sign in with Google to browse and play all your saved playlists.</p>
                 {auth.configured && (
-                  <a href="/api/auth/login" className="action-btn primary-link">
+                  <a href="/api/auth/login" className="ytm-cta-btn">
                     <LogIn size={15} /> Connect YouTube Music
                   </a>
                 )}
@@ -887,7 +1108,10 @@ export function LibraryPanel({
             ) : !selectedPlaylist ? (
               <section className="ytm-block">
                 <div className="ytm-block-head">
-                  <h3>Your playlists</h3>
+                  <div>
+                    <span className="ytm-eyebrow">Your Library</span>
+                    <h3>Playlists</h3>
+                  </div>
                   <button
                     type="button"
                     className="ytm-pill-action"
@@ -898,37 +1122,43 @@ export function LibraryPanel({
                     <RefreshCw size={12} />
                   </button>
                 </div>
-                {busy && <p className="helper-text">Loading playlists…</p>}
-                <div className="ytm-playlist-grid">
-                  {playlists.map((pl) => (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      className="ytm-playlist-card"
-                      onClick={() => void openPlaylist(pl)}
-                    >
-                      <div className="ytm-playlist-art-wrap">
-                        {pl.artworkUrl ? (
-                          <img
-                            src={`/api/artwork?url=${encodeURIComponent(pl.artworkUrl)}`}
-                            alt=""
-                            className="ytm-playlist-art"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="ytm-playlist-placeholder">
-                            <ListMusic size={22} />
-                          </div>
-                        )}
-                      </div>
-                      <span className="ytm-card-title">{pl.title}</span>
-                      <span className="ytm-card-sub">{pl.itemCount} tracks</span>
-                    </button>
-                  ))}
-                </div>
+                {busy ? (
+                  renderSkeletonRows(5)
+                ) : (
+                  <div className="ytm-playlist-grid">
+                    {playlists.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        className="ytm-playlist-card"
+                        onClick={() => void openPlaylist(pl)}
+                      >
+                        <div className="ytm-playlist-art-wrap">
+                          {pl.artworkUrl ? (
+                            <img
+                              src={`/api/artwork?url=${encodeURIComponent(pl.artworkUrl)}`}
+                              alt=""
+                              className="ytm-playlist-art"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="ytm-playlist-placeholder">
+                              <Disc3 size={26} />
+                            </div>
+                          )}
+                          <span className="ytm-card-play" aria-hidden="true">
+                            <Play size={13} fill="currentColor" className="play-nudge" />
+                          </span>
+                        </div>
+                        <span className="ytm-card-title">{pl.title}</span>
+                        <span className="ytm-card-sub">{pl.itemCount} tracks</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </section>
             ) : (
-              <section className="ytm-block">
+              <section className="ytm-surface-block">
                 <button
                   type="button"
                   className="ytm-back-btn"
@@ -936,32 +1166,45 @@ export function LibraryPanel({
                 >
                   <ChevronLeft size={15} /> Back to playlists
                 </button>
-                <div className="ytm-block-head">
-                  <div>
+
+                <div className="ytm-playlist-hero">
+                  <div className="ytm-playlist-hero-art">
+                    {selectedPlaylist.artworkUrl ? (
+                      <img
+                        src={`/api/artwork?url=${encodeURIComponent(selectedPlaylist.artworkUrl)}`}
+                        alt=""
+                      />
+                    ) : (
+                      <Disc3 size={26} />
+                    )}
+                  </div>
+                  <div className="ytm-playlist-hero-meta">
+                    <span className="ytm-eyebrow">Playlist</span>
                     <h3>{selectedPlaylist.title}</h3>
                     <p>{playlistTracks.length} tracks</p>
+                    {playlistTracks.length > 0 && (
+                      <div className="ytm-head-actions">
+                        <button
+                          type="button"
+                          className="ytm-pill-action is-accent"
+                          onClick={() => onSelectTrack(playlistTracks[0], playlistTracks)}
+                        >
+                          <Play size={11} fill="currentColor" /> Play
+                        </button>
+                        <button
+                          type="button"
+                          className="ytm-pill-action"
+                          onClick={() => playShuffled(playlistTracks)}
+                        >
+                          <Shuffle size={12} /> Shuffle
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {playlistTracks.length > 0 && (
-                    <div className="ytm-head-actions">
-                      <button
-                        type="button"
-                        className="ytm-pill-action"
-                        onClick={() => onSelectTrack(playlistTracks[0], playlistTracks)}
-                      >
-                        <Play size={12} fill="currentColor" /> Play
-                      </button>
-                      <button
-                        type="button"
-                        className="ytm-pill-action"
-                        onClick={() => playShuffled(playlistTracks)}
-                      >
-                        <Shuffle size={12} />
-                      </button>
-                    </div>
-                  )}
                 </div>
+
                 {busy ? (
-                  <p className="helper-text">Loading playlist tracks…</p>
+                  renderSkeletonRows(6)
                 ) : (
                   <ul className="ytm-track-list">
                     {playlistTracks.map((t) => renderTrackRow(t, playlistTracks))}
@@ -975,37 +1218,55 @@ export function LibraryPanel({
         {/* ==================== SEARCH RESULTS TAB ==================== */}
         {tab === 'search' && (
           <div className="ytm-section-stack">
-            <section className="ytm-block">
-              <div className="ytm-block-head">
-                <div>
-                  <h3>{lastQuery ? `Results for "${lastQuery}"` : 'Search YouTube Music'}</h3>
-                  <p>
-                    {lastQuery
-                      ? `${searchTracks.length} playable tracks`
-                      : 'Type any song, artist, movie soundtrack, or paste a link above'}
-                  </p>
-                </div>
-                {searchTracks.length > 0 && (
-                  <button
-                    type="button"
-                    className="ytm-pill-action"
-                    onClick={() => onSelectTrack(searchTracks[0], searchTracks)}
-                  >
-                    <Play size={12} fill="currentColor" /> Play all
-                  </button>
-                )}
+            {!lastQuery && !busy ? (
+              <div className="ytm-auth-empty">
+                <span className="ytm-empty-icon">
+                  <Search size={24} />
+                </span>
+                <h4>Search YouTube Music</h4>
+                <p>
+                  Find any song, artist, or album — or paste a YouTube Music link in the bar above.
+                </p>
               </div>
+            ) : (
+              <section className="ytm-surface-block">
+                <button
+                  type="button"
+                  className="ytm-back-btn"
+                  onClick={() => setTab('home')}
+                >
+                  <ChevronLeft size={15} /> Back to Home
+                </button>
+                <div className="ytm-block-head">
+                  <div>
+                    <span className="ytm-eyebrow">Search Results</span>
+                    <h3>&ldquo;{lastQuery}&rdquo;</h3>
+                    <p>{searchTracks.length} playable tracks</p>
+                  </div>
+                  {searchTracks.length > 0 && (
+                    <button
+                      type="button"
+                      className="ytm-pill-action is-accent"
+                      onClick={() => onSelectTrack(searchTracks[0], searchTracks)}
+                    >
+                      <Play size={11} fill="currentColor" /> Play all
+                    </button>
+                  )}
+                </div>
 
-              {busy ? (
-                <p className="helper-text">Searching YouTube Music…</p>
-              ) : searchTracks.length === 0 && lastQuery ? (
-                <p className="helper-text">No matching songs found. Try a different title or artist.</p>
-              ) : (
-                <ul className="ytm-track-list">
-                  {searchTracks.map((t) => renderTrackRow(t, searchTracks))}
-                </ul>
-              )}
-            </section>
+                {busy ? (
+                  renderSkeletonRows(6)
+                ) : searchTracks.length === 0 ? (
+                  <p className="helper-text">
+                    No matching songs found. Try a different title or artist.
+                  </p>
+                ) : (
+                  <ul className="ytm-track-list">
+                    {searchTracks.map((t) => renderTrackRow(t, searchTracks))}
+                  </ul>
+                )}
+              </section>
+            )}
           </div>
         )}
       </div>

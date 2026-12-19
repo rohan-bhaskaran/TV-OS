@@ -1,18 +1,53 @@
-# Lumn for YouTube Music
+# TV-OS — Lumn for YouTube Music
 
-Recreation of **Lumn** (`ARKProprietary.Lumn` v1.1.2.0) built as a local Web App + secure loopback OAuth 2.0 BFF, ready to wrap into a native Windows desktop app.
+Ambient OLED YouTube Music player with an Apple Liquid-Glass interface, WebGL2 screen-edge rim lighting, synced Verci lyrics overlays, and a secure loopback OAuth 2.0 BFF.
 
 ## Features
 
-1. **Exact WebGL2 Rim Shader** (`src/rim/rimShader.ts`): 1:1 GLSL ES 3.00 port of Lumn's reverse-engineered `Lumn.Rim.hlsl` (three-harmonic liquid wobble, cosine two-color balance blend, drop-bloom amplification, and 3-layer analytical Gaussian blur via Abramowitz-Stegun `Phi`).
-2. **Album Art Color Sync** (`src/rim/dominantColors.ts`): extracts two dominant colors (`Hot`, `Deep`) and loop `Balance` from YouTube Music covers via a strict allowlisted `/api/artwork` proxy.
+1. **WebGL2 Rim Shader & Smart Styles** (`src/rim/rimShader.ts`, `src/rim/smartRimStyle.ts`): 1:1 GLSL ES 3.00 port of Lumn's `Lumn.Rim.hlsl` (three-harmonic liquid wobble, cosine two-color balance blend, drop-bloom amplification, and 3-layer analytical Gaussian blur) with 6 styles (`Ambient`, `Orbit`, `Dual Orbit`, `Pulse`, `Side Curtains`, `Wave`) and automatic per-track style selection.
+2. **Album Art Color Sync & Motion Artwork** (`src/rim/dominantColors.ts`, `src/components/MirroredArtBackdrop.tsx`, `src/components/MotionArtworkView.tsx`): extracts two dominant colors (`Hot`, `Deep`) and accent palette from covers via the allowlisted `/api/artwork` proxy, driving the rim shader, full-bleed mirrored backdrop, and animated motion artwork.
 3. **Real-Time Beat Sync** (`src/audio/beatDetector.ts`): Web Audio FFT bass onset detector with running median BPM estimation and drop-bloom envelope using browser tab/system audio (`getDisplayMedia`, never microphone).
-4. **Synced Lyrics** (`src/components/LyricsPanel.tsx`): fetches live LRC lyrics from `https://lrclib.net` with click-to-seek and ±0.25s Bluetooth delay sync nudge.
-5. **Secure Google OAuth 2.0 + PKCE BFF** (`server/oauth.ts`, `server/tokenStore.ts`):
+4. **Synced Verci Lyrics Overlay** (`src/components/VerciLyricsOverlay.tsx`, `src/lyrics/verciCatalog.ts`): fetches live LRC lyrics from `https://lrclib.net` and renders 13 animated typography, motion, and iOS-inspired styles across 7 fonts with Bluetooth delay sync nudges.
+5. **Liquid-Glass YouTube Music Browser** (`src/components/LibraryPanel.tsx`): album-tinted frosted glass drawer with instant search + live autocomplete, direct `music.youtube.com` / YouTube URL resolution, curated mood mixes, Listen Again history, Now Playing spotlight, Quick Picks radio, Up Next queue with Shuffle/Repeat/Endless Autoplay, and Google-connected Liked Songs & Playlists.
+6. **Dual Control Layouts** (`src/App.tsx`, `src/components/MacSettingsPopover.tsx`): switch between horizontal bottom controls and a MacBook Lockscreen vertical liquid-glass control rail with a vertical volume capsule.
+7. **Secure Google OAuth 2.0 + PKCE BFF** (`server/oauth.ts`, `server/tokenStore.ts`):
    - Authorization Code Flow with PKCE (`S256`) and constant-time CSRF `state` validation.
    - Binds strictly to `127.0.0.1` loopback (RFC 8252).
    - Stores OAuth tokens server-side only, encrypted at rest with **AES-256-GCM** (`.data/sessions.enc`), using an `HttpOnly; SameSite=Lax` session cookie.
    - Least-privilege scope (`youtube.readonly openid profile`), automatic token refresh, and remote revocation on sign-out.
+
+## Keyboard Shortcuts
+
+Global shortcuts work whenever focus is not inside a text input or dropdown:
+
+| Shortcut | Action |
+| --- | --- |
+| `Space` | Play / Pause |
+| `←` | Seek backward 15 seconds |
+| `→` | Seek forward 15 seconds |
+| `L` | Toggle full-screen synced lyrics overlay (expands artwork if collapsed) |
+| `E` | Expand / collapse full-bleed album artwork |
+| `M` | Open / close YouTube Music drawer |
+| `S` | Open / close TV-OS Settings popover |
+| `O` | Toggle horizontal controls vs. vertical MacBook Lockscreen rail |
+| `R` | Cycle WebGL2 Rim Light style (`Ambient`, `Orbit`, `Dual Orbit`, `Pulse`, `Side Curtains`, `Wave`, `Auto`) |
+| `Y` | Cycle Verci synced lyrics style across all 13 styles and `Auto` |
+| `F` | Toggle browser fullscreen |
+| `Esc` | Dismiss overlays in order: Volume → Settings → YouTube Music → Full-bleed artwork |
+
+### Drawer & Focused Controls
+
+| Shortcut | Context | Action |
+| --- | --- | --- |
+| `/` | YouTube Music popup open | Focus the search / link input |
+| `↑` / `↓` | Search input focused | Navigate search suggestions and preview in the box |
+| `Enter` | Search input focused | Fill selected suggestion in the box and search |
+| `Esc` | Search input focused | Close autocomplete and blur input |
+| `←` / `↓` or `→` / `↑` | Seek or Settings slider focused | Step slider value down / up |
+| `Home` / `End` | Seek or Settings slider focused | Jump to minimum / maximum value |
+| `↑` / `→` or `↓` / `←` | Vertical volume pill focused | Increase / decrease volume by 5% |
+| `M` | Vertical volume pill focused | Mute / unmute |
+| `Shift + Click` | Settings timing `-` / `+` buttons | Nudge lyrics sync by ±1.00s (normal click: ±0.25s) |
 
 ## Setup
 
@@ -24,7 +59,7 @@ Recreation of **Lumn** (`ARKProprietary.Lumn` v1.1.2.0) built as a local Web App
    ```bash
    cp .env.example .env
    ```
-3. Create a Google Cloud OAuth 2.0 Client (to browse Liked Songs, Playlists, and Search YouTube Music):
+3. Create a Google Cloud OAuth 2.0 Client (optional, needed for Liked Songs and Playlists):
    - Open Google Cloud Console → **APIs & Services → Library** → enable **YouTube Data API v3**.
    - Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).
    - Add authorized redirect URI: `http://127.0.0.1:4174/api/auth/callback`.
@@ -33,7 +68,7 @@ Recreation of **Lumn** (`ARKProprietary.Lumn` v1.1.2.0) built as a local Web App
    ```bash
    npm run dev
    ```
-   Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Featured tracks and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
+   Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Search, mood mixes, radio suggestions, featured tracks, and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
 
 ## Verification
 
