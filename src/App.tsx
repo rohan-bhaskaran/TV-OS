@@ -25,6 +25,7 @@ import {
   type LyricsFont,
   type LyricsResult,
   type LyricsStyle,
+  type RepeatMode,
   type RimPalette,
   type RimStyle,
   type Track,
@@ -45,6 +46,21 @@ import { chooseSmartLyricsStyle, VERCI_STYLES, VERCI_STYLE_LABELS } from './lyri
 import { BeatDetector } from './audio/beatDetector';
 
 const SETTINGS_KEY = 'lumn-ytmusic-settings-v4';
+const HISTORY_KEY = 'lumn-ytmusic-history-v1';
+
+function loadHistory(): Track[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t): t is Track => Boolean(t && typeof t === 'object' && typeof (t as Track).id === 'string'))
+      .slice(0, 12);
+  } catch {
+    return [];
+  }
+}
 
 // Studio-master YouTube Music official audio IDs aligned 1:1 with LRCLIB timestamps
 const DEMO_TRACKS: Track[] = [
@@ -124,9 +140,14 @@ export function App() {
   const [authBanner, setAuthBanner] = useState<string | null>(null);
 
   const [queue, setQueue] = useState<Track[]>(DEMO_TRACKS);
+  const [history, setHistory] = useState<Track[]>(loadHistory);
   const [currentTrack, setCurrentTrack] = useState<Track>(DEMO_TRACKS[0]);
   const [autoPlay, setAutoPlay] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
+  const [radioSuggestions, setRadioSuggestions] = useState<Track[]>([]);
+  const [radioLoading, setRadioLoading] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(DEMO_TRACKS[0].duration);
   const [volume, setVolume] = useState(80);
@@ -291,24 +312,202 @@ export function App() {
     setVolumeOpen(false);
   }, []);
 
-  const handleSelectTrack = useCallback((track: Track, nextQueue: Track[]) => {
-    setPlayerError(null);
-    setQueue(nextQueue);
-    setCurrentTrack(track);
-    setDuration(track.duration);
-    setCurrentTime(0);
-    setAutoPlay(true);
+  // Persist recent Listen Again history
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 12)));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [history]);
+
+  // Fetch live YouTube Music Up Next / Radio suggestions whenever active track changes
+  useEffect(() => {
+    let active = true;
+    setRadioLoading(true);
+    const q = new URLSearchParams({
+      v: currentTrack.id,
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+    });
+    fetch(`/api/ytmusic/suggestions?${q.toString()}`)
+      .then((r) => r.json())
+      .then((d: { tracks?: Track[] }) => {
+        if (active) setRadioSuggestions(Array.isArray(d.tracks) ? d.tracks : []);
+      })
+      .catch(() => {
+        if (active) setRadioSuggestions([]);
+      })
+      .finally(() => {
+        if (active) setRadioLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentTrack.id, currentTrack.title, currentTrack.artist]);
+
+  const showNotice = useCallback((msg: string) => {
+    setStyleToast(msg);
+    if (styleToastTimerRef.current !== null) window.clearTimeout(styleToastTimerRef.current);
+    styleToastTimerRef.current = window.setTimeout(() => setStyleToast(null), 1850);
   }, []);
+
+  const recordHistory = useCallback((track: Track) => {
+    setHistory((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 12));
+  }, []);
+
+  const handleSelectTrack = useCallback(
+    (track: Track, nextQueue?: Track[]) => {
+      setPlayerError(null);
+      if (nextQueue && nextQueue.length > 0) {
+        setQueue(nextQueue);
+      } else {
+        setQueue((prev) => (prev.some((t) => t.id === track.id) ? prev : [track, ...prev]));
+      }
+      setCurrentTrack(track);
+      recordHistory(track);
+      setDuration(track.duration);
+      setCurrentTime(0);
+      setAutoPlay(true);
+    },
+    [recordHistory]
+  );
+
+  const handlePlayNext = useCallback(
+    (track: Track) => {
+      setQueue((prev) => {
+        const filtered = prev.filter((t) => t.id !== track.id);
+        const curIdx = filtered.findIndex((t) => t.id === currentTrack.id);
+        const insertAt = curIdx >= 0 ? curIdx + 1 : 0;
+        return [...filtered.slice(0, insertAt), track, ...filtered.slice(insertAt)];
+      });
+      showNotice(`Up next · ${track.title}`);
+    },
+    [currentTrack.id, showNotice]
+  );
+
+  const handleAddToQueue = useCallback(
+    (track: Track) => {
+      setQueue((prev) => (prev.some((t) => t.id === track.id) ? prev : [...prev, track]));
+      showNotice(`Queued · ${track.title}`);
+    },
+    [showNotice]
+  );
+
+  const handleRemoveFromQueue = useCallback((trackId: string) => {
+    setQueue((prev) => prev.filter((t) => t.id !== trackId));
+  }, []);
+
+  const handleClearUpcoming = useCallback(() => {
+    setQueue((prev) => {
+      const idx = prev.findIndex((t) => t.id === currentTrack.id);
+      return idx >= 0 ? prev.slice(0, idx + 1) : [currentTrack];
+    });
+    showNotice('Cleared upcoming queue');
+  }, [currentTrack, showNotice]);
+
+  const handleStartRadio = useCallback(
+    async (seed: Track) => {
+      handleSelectTrack(seed, [seed]);
+      showNotice(`Radio · ${seed.title}`);
+      try {
+        const q = new URLSearchParams({ v: seed.id, title: seed.title, artist: seed.artist });
+        const res = await fetch(`/api/ytmusic/suggestions?${q.toString()}`);
+        const data = (await res.json()) as { tracks?: Track[] };
+        const recs = (data.tracks || []).filter((t) => t.id !== seed.id);
+        if (recs.length > 0) {
+          setQueue([seed, ...recs]);
+          setRadioSuggestions(recs);
+        }
+      } catch {
+        // Keep seed playing even if radio fetch fails
+      }
+    },
+    [handleSelectTrack, showNotice]
+  );
+
+  const advanceToAutoplayTrack = useCallback(() => {
+    const existingIds = new Set(queue.map((t) => t.id));
+    const fresh = radioSuggestions.filter((t) => !existingIds.has(t.id));
+    if (fresh.length > 0) {
+      const next = fresh[0];
+      const nextQueue = [...queue, ...fresh.slice(0, 8)];
+      handleSelectTrack(next, nextQueue);
+      showNotice(`Autoplay · ${next.title}`);
+      return true;
+    }
+    return false;
+  }, [queue, radioSuggestions, handleSelectTrack, showNotice]);
 
   const stepTrack = useCallback(
     (delta: number) => {
       if (queue.length === 0) return;
       const idx = queue.findIndex((t) => t.id === currentTrack.id);
+
+      if (delta > 0 && shuffleEnabled && queue.length > 1) {
+        const candidates = queue.filter((t) => t.id !== currentTrack.id);
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        handleSelectTrack(pick, queue);
+        return;
+      }
+
+      if (delta > 0 && idx >= queue.length - 1) {
+        if (settings.autoplayEnabled && advanceToAutoplayTrack()) {
+          return;
+        }
+      }
+
       const nextIdx = (idx + delta + queue.length) % queue.length;
       handleSelectTrack(queue[nextIdx], queue);
     },
-    [queue, currentTrack.id, handleSelectTrack]
+    [
+      queue,
+      currentTrack.id,
+      shuffleEnabled,
+      settings.autoplayEnabled,
+      advanceToAutoplayTrack,
+      handleSelectTrack,
+    ]
   );
+
+  const handleTrackEnded = useCallback(() => {
+    if (repeatMode === 'one') {
+      playerRef.current?.seekTo(0);
+      playerRef.current?.play();
+      setCurrentTime(0);
+      return;
+    }
+
+    if (shuffleEnabled && queue.length > 1) {
+      const candidates = queue.filter((t) => t.id !== currentTrack.id);
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      handleSelectTrack(pick, queue);
+      return;
+    }
+
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    if (idx >= 0 && idx + 1 < queue.length) {
+      handleSelectTrack(queue[idx + 1], queue);
+      return;
+    }
+
+    // End of queue: pull fresh YouTube Music Radio recommendations when Autoplay is ON
+    if (settings.autoplayEnabled && advanceToAutoplayTrack()) {
+      return;
+    }
+
+    if (repeatMode === 'all' && queue.length > 0) {
+      handleSelectTrack(queue[0], queue);
+    }
+  }, [
+    repeatMode,
+    shuffleEnabled,
+    queue,
+    currentTrack.id,
+    settings.autoplayEnabled,
+    advanceToAutoplayTrack,
+    handleSelectTrack,
+  ]);
 
   const togglePlay = useCallback(() => {
     setPlayerError(null);
@@ -583,7 +782,7 @@ export function App() {
           setCurrentTime(cur);
           if (dur > 0) setDuration(dur);
         }}
-        onEnded={() => stepTrack(1)}
+        onEnded={handleTrackEnded}
         onError={(code) => {
           if (code === 150 && window.location.hostname === '127.0.0.1') {
             setPlayerError(
@@ -992,13 +1191,31 @@ export function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* YouTube Music OAuth Library Liquid-Glass Sheet */}
+      {/* Sleek Embedded YouTube Music Liquid-Glass Sheet */}
       <LibraryPanel
         open={libraryOpen}
         auth={auth}
-        currentTrackId={currentTrack.id}
+        currentTrack={displayTrack}
+        isPlaying={isPlaying}
+        queue={queue}
+        history={history}
+        radioSuggestions={radioSuggestions}
+        radioLoading={radioLoading}
         demoTracks={DEMO_TRACKS}
+        autoplayEnabled={settings.autoplayEnabled}
+        shuffleEnabled={shuffleEnabled}
+        repeatMode={repeatMode}
         onSelectTrack={handleSelectTrack}
+        onPlayNext={handlePlayNext}
+        onAddToQueue={handleAddToQueue}
+        onRemoveFromQueue={handleRemoveFromQueue}
+        onClearUpcoming={handleClearUpcoming}
+        onStartRadio={handleStartRadio}
+        onToggleAutoplay={() => updateSettings({ autoplayEnabled: !settings.autoplayEnabled })}
+        onToggleShuffle={() => setShuffleEnabled((v) => !v)}
+        onCycleRepeat={() =>
+          setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
+        }
         onLogout={handleLogout}
         onClose={() => setLibraryOpen(false)}
       />

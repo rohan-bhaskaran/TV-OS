@@ -59,6 +59,7 @@ export interface LumnSettings {
   lyricsSecondaryColor: string;
   lyricsSyncOffset: number; // seconds, e.g. -2.0..+2.0
   motionArtwork: boolean;
+  autoplayEnabled: boolean;
   playerPreference: PlayerPreference;
   showOverFullscreen: boolean;
 }
@@ -84,6 +85,7 @@ export const DEFAULT_SETTINGS: LumnSettings = {
   lyricsSecondaryColor: '#fbf9f5',
   lyricsSyncOffset: 0,
   motionArtwork: true,
+  autoplayEnabled: true,
   playerPreference: 'music_first',
   showOverFullscreen: true,
 };

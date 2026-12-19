@@ -24,6 +24,12 @@ import {
   resolveCatalogArtwork,
   scoreCatalogMatch,
 } from './motionArtwork.js';
+import {
+  fetchYouTubeAutocomplete,
+  fetchYouTubeRadioSuggestions,
+  MOOD_QUERIES,
+  searchPublicYouTubeMusic,
+} from './ytMusicPublic.js';
 
 const PORT = Number(process.env.PORT || 4174);
 const APP_ORIGIN = (process.env.APP_ORIGIN || 'http://localhost:5173').replace(/\/$/, '');
@@ -439,59 +445,105 @@ app.get('/api/ytmusic/playlist-items', async (req: Request, res: Response) => {
 });
 
 app.get('/api/ytmusic/search', async (req: Request, res: Response) => {
-  const session = await getValidSession(req);
-  if (!session) {
-    res.status(401).json({ error: 'unauthorized' });
-    return;
-  }
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) {
     res.json({ tracks: [] });
     return;
   }
-  try {
-    interface YtSearchItem {
-      id: { videoId?: string };
-      snippet: {
-        title: string;
-        channelTitle: string;
-        thumbnails?: Record<string, { url: string }>;
-      };
-    }
-    const data = await ytFetch<{ items?: YtSearchItem[] }>(session.tokens.accessToken, 'search', {
-      q,
-      part: 'snippet',
-      type: 'video',
-      videoCategoryId: '10', // Music
-      maxResults: '15',
-    });
-    const items = (data.items || []).filter((i) => i.id.videoId);
-    const ids = items.map((i) => i.id.videoId!).join(',');
-    const durations = new Map<string, number>();
-    if (ids) {
-      const details = await ytFetch<{ items?: YtVideoItem[] }>(
-        session.tokens.accessToken,
-        'videos',
-        { id: ids, part: 'contentDetails' }
-      );
-      for (const v of details.items || []) {
-        durations.set(v.id, parseIsoDuration(v.contentDetails?.duration));
+
+  const session = await getValidSession(req);
+  if (session) {
+    try {
+      interface YtSearchItem {
+        id: { videoId?: string };
+        snippet: {
+          title: string;
+          channelTitle: string;
+          thumbnails?: Record<string, { url: string }>;
+        };
       }
+      const data = await ytFetch<{ items?: YtSearchItem[] }>(session.tokens.accessToken, 'search', {
+        q,
+        part: 'snippet',
+        type: 'video',
+        videoCategoryId: '10', // Music
+        maxResults: '16',
+      });
+      const items = (data.items || []).filter((i) => i.id.videoId);
+      const ids = items.map((i) => i.id.videoId!).join(',');
+      const durations = new Map<string, number>();
+      if (ids) {
+        const details = await ytFetch<{ items?: YtVideoItem[] }>(
+          session.tokens.accessToken,
+          'videos',
+          { id: ids, part: 'contentDetails' }
+        );
+        for (const v of details.items || []) {
+          durations.set(v.id, parseIsoDuration(v.contentDetails?.duration));
+        }
+      }
+      const tracks = items.map((i) => {
+        const id = i.id.videoId!;
+        return {
+          id,
+          title: i.snippet.title,
+          artist: cleanArtistName(i.snippet.channelTitle),
+          album: 'YouTube Music',
+          duration: durations.get(id) ?? 0,
+          artworkUrl: pickBestThumbnail(i.snippet.thumbnails),
+        };
+      });
+      if (tracks.length > 0) {
+        res.json({ tracks, source: 'oauth' });
+        return;
+      }
+    } catch {
+      // Fall back cleanly to public YouTube Music search when API quota or auth hiccups
     }
-    const tracks = items.map((i) => {
-      const id = i.id.videoId!;
-      return {
-        id,
-        title: i.snippet.title,
-        artist: cleanArtistName(i.snippet.channelTitle),
-        album: 'YouTube Music',
-        duration: durations.get(id) ?? 0,
-        artworkUrl: pickBestThumbnail(i.snippet.thumbnails),
-      };
-    });
-    res.json({ tracks });
+  }
+
+  try {
+    const tracks = await searchPublicYouTubeMusic(q, 16);
+    res.json({ tracks, source: 'public' });
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'ytmusic_error' });
+    res.status(502).json({ error: err instanceof Error ? err.message : 'search_failed' });
+  }
+});
+
+app.get('/api/ytmusic/autocomplete', async (req: Request, res: Response) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 2) {
+    res.json({ suggestions: [] });
+    return;
+  }
+  try {
+    const suggestions = await fetchYouTubeAutocomplete(q);
+    res.json({ suggestions });
+  } catch {
+    res.json({ suggestions: [] });
+  }
+});
+
+app.get('/api/ytmusic/suggestions', async (req: Request, res: Response) => {
+  const videoId = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+  const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+  const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
+  try {
+    const tracks = await fetchYouTubeRadioSuggestions(videoId, title, artist, 15);
+    res.json({ tracks });
+  } catch {
+    res.json({ tracks: [] });
+  }
+});
+
+app.get('/api/ytmusic/explore', async (req: Request, res: Response) => {
+  const moodRaw = typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
+  const query = MOOD_QUERIES[moodRaw] || MOOD_QUERIES.trending;
+  try {
+    const tracks = await searchPublicYouTubeMusic(query, 14);
+    res.json({ mood: moodRaw, tracks });
+  } catch {
+    res.json({ mood: moodRaw, tracks: [] });
   }
 });
 
