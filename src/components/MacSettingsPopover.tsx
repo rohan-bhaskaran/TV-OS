@@ -1,7 +1,22 @@
 import { useEffect, useRef } from 'react';
-import { Activity, Check, ChevronsUpDown, Monitor } from 'lucide-react';
-import type { AnimationMode, GradientMode, LumnSettings, RimStyle } from '../types';
+import { Activity, Check, ChevronsUpDown, Minus, Monitor, Plus, RotateCcw } from 'lucide-react';
+import {
+  DEFAULT_SETTINGS,
+  type AnimationMode,
+  type GradientMode,
+  type LumnSettings,
+  type LyricsFont,
+  type LyricsStyle,
+  type RimStyle,
+} from '../types';
 import { RIM_STYLE_LABELS, type SmartRimDecision } from '../rim/smartRimStyle';
+import {
+  LYRICS_FONTS,
+  VERCI_STYLES,
+  VERCI_STYLE_LABELS,
+  VERCI_STYLE_MAP,
+  type SmartLyricsDecision,
+} from '../lyrics/verciCatalog';
 import { GlassHoverSlider } from './glass/GlassHoverSlider';
 import { LumnSwitch } from './glass/LumnSwitch';
 import { DualColorWheels } from './glass/DualColorWheels';
@@ -11,6 +26,8 @@ interface MacSettingsPopoverProps {
   settings: LumnSettings;
   smartRim: SmartRimDecision;
   manualRimStyle: RimStyle | null;
+  smartLyrics: SmartLyricsDecision;
+  manualLyricsStyle: LyricsStyle | null;
   paletteBalance: number;
   audioSyncActive: boolean;
   audioSyncError: string | null;
@@ -18,6 +35,7 @@ interface MacSettingsPopoverProps {
   hasMotionVideo: boolean;
   onChange: (patch: Partial<LumnSettings>) => void;
   onSelectRimStyle: (style: RimStyle | 'auto') => void;
+  onSelectLyricsStyle: (style: LyricsStyle | 'auto') => void;
   onToggleAudioSync: () => void;
   onClose: () => void;
 }
@@ -30,6 +48,8 @@ export function MacSettingsPopover({
   settings,
   smartRim,
   manualRimStyle,
+  smartLyrics,
+  manualLyricsStyle,
   paletteBalance,
   audioSyncActive,
   audioSyncError,
@@ -37,6 +57,7 @@ export function MacSettingsPopover({
   hasMotionVideo,
   onChange,
   onSelectRimStyle,
+  onSelectLyricsStyle,
   onToggleAudioSync,
   onClose,
 }: MacSettingsPopoverProps) {
@@ -59,6 +80,20 @@ export function MacSettingsPopover({
 
   const selectedStyleValue = manualRimStyle ?? 'auto';
   const smartLabel = RIM_STYLE_LABELS[smartRim.style];
+  const selectedLyricsValue = manualLyricsStyle ?? 'auto';
+  const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
+  const smartLyricsLabel = VERCI_STYLE_LABELS[smartLyrics.style];
+  const isNativeLyricsStyle = VERCI_STYLE_MAP[effectiveLyricsStyle].usesNativeColors;
+
+  const kineticStyles = VERCI_STYLES.filter((s) => s.family === 'kinetic');
+  const motionStyles = VERCI_STYLES.filter((s) => s.family === 'motion');
+  const nativeStyles = VERCI_STYLES.filter((s) => s.family === 'native');
+
+  const nudgeSync = (delta: number) => {
+    onChange({
+      lyricsSyncOffset: Math.round((settings.lyricsSyncOffset + delta) * 100) / 100,
+    });
+  };
 
   return (
     <aside
@@ -209,6 +244,209 @@ export function MacSettingsPopover({
               onChange({ ambientColor2, ambientOverride: true })
             }
           />
+        </div>
+
+        <div className="mac-divider" />
+
+        <div className="mac-lyrics-section">
+          <span className="mac-subhead">Lyrics Overlay</span>
+
+          <div className="mac-row">
+            <div>
+              <div className="mac-label">Show over artwork</div>
+              <div className="mac-sublabel">Overlay synced lyrics in full-screen</div>
+            </div>
+            <LumnSwitch
+              checked={settings.lyricsEnabled}
+              onChange={(lyricsEnabled) => onChange({ lyricsEnabled })}
+              ariaLabel="Show lyrics over full-screen artwork"
+            />
+          </div>
+
+          <div className="mac-style-block">
+            <div className="mac-row">
+              <label className="mac-label" htmlFor="mac-lyrics-style-select">
+                Style
+              </label>
+              <div className="mac-select-wrap">
+                <select
+                  id="mac-lyrics-style-select"
+                  name="lyricsStyle"
+                  className="mac-select mac-select-wide"
+                  value={selectedLyricsValue}
+                  onChange={(e) => onSelectLyricsStyle(e.target.value as LyricsStyle | 'auto')}
+                >
+                  <option value="auto">Auto ({smartLyricsLabel})</option>
+                  <optgroup label="Kinetic type · Mac & Windows">
+                    {kineticStyles.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Motion scenes · Mac & Windows">
+                    {motionStyles.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Native Design · iPhone screens">
+                    {nativeStyles.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.macOnly ? `${s.label} (Mac)` : s.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <ChevronsUpDown size={13} className="mac-select-chevron" aria-hidden="true" />
+              </div>
+            </div>
+            <div className="mac-sublabel">
+              {manualLyricsStyle
+                ? 'Manual for this song · not saved'
+                : `Smart pick · ${smartLyrics.reason}`}
+            </div>
+          </div>
+
+          <div className="mac-row">
+            <label className="mac-label" htmlFor="mac-lyrics-font-select">
+              Font
+            </label>
+            <div className="mac-select-wrap">
+              <select
+                id="mac-lyrics-font-select"
+                name="lyricsFont"
+                className="mac-select"
+                disabled={isNativeLyricsStyle}
+                value={settings.lyricsFont}
+                onChange={(e) => onChange({ lyricsFont: e.target.value as LyricsFont })}
+              >
+                {LYRICS_FONTS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronsUpDown size={13} className="mac-select-chevron" aria-hidden="true" />
+            </div>
+          </div>
+
+          <div className="mac-slider-block">
+            <div className="mac-row">
+              <span className="mac-label">Text size</span>
+              <span className="mac-value">{Math.round(settings.lyricsSize * 100)}%</span>
+            </div>
+            <GlassHoverSlider
+              value={settings.lyricsSize}
+              min={0.7}
+              max={1.45}
+              step={0.05}
+              ariaLabel="Lyrics text size"
+              accentColor="var(--apple-blue)"
+              compact
+              onChange={(lyricsSize) => onChange({ lyricsSize })}
+            />
+          </div>
+
+          <div className="mac-row">
+            <div>
+              <div className="mac-label">Match album cover</div>
+              <div className="mac-sublabel">
+                {isNativeLyricsStyle
+                  ? "iPhone screens keep Apple's colors"
+                  : 'Colors follow what is playing'}
+              </div>
+            </div>
+            <LumnSwitch
+              checked={settings.lyricsMatchAlbumColor}
+              onChange={(lyricsMatchAlbumColor) => onChange({ lyricsMatchAlbumColor })}
+              ariaLabel="Match lyrics color to album cover"
+            />
+          </div>
+
+          {!settings.lyricsMatchAlbumColor && !isNativeLyricsStyle && (
+            <div className="mac-lyrics-colors">
+              <label className="mac-color-well">
+                <span>Text</span>
+                <input
+                  type="color"
+                  value={settings.lyricsTextColor}
+                  onChange={(e) => onChange({ lyricsTextColor: e.target.value })}
+                />
+              </label>
+              <label className="mac-color-well">
+                <span>Highlight</span>
+                <input
+                  type="color"
+                  value={settings.lyricsHighlightColor}
+                  onChange={(e) => onChange({ lyricsHighlightColor: e.target.value })}
+                />
+              </label>
+              <label className="mac-color-well">
+                <span>Secondary</span>
+                <input
+                  type="color"
+                  value={settings.lyricsSecondaryColor}
+                  onChange={(e) => onChange({ lyricsSecondaryColor: e.target.value })}
+                />
+              </label>
+              <button
+                type="button"
+                className="mac-mini-reset"
+                onClick={() =>
+                  onChange({
+                    lyricsTextColor: DEFAULT_SETTINGS.lyricsTextColor,
+                    lyricsHighlightColor: DEFAULT_SETTINGS.lyricsHighlightColor,
+                    lyricsSecondaryColor: DEFAULT_SETTINGS.lyricsSecondaryColor,
+                  })
+                }
+              >
+                Reset
+              </button>
+            </div>
+          )}
+
+          <div className="mac-row">
+            <span className="mac-label">
+              Timing{' '}
+              <span className="mac-value">
+                {settings.lyricsSyncOffset === 0
+                  ? '0.00s'
+                  : `${settings.lyricsSyncOffset > 0 ? '+' : ''}${settings.lyricsSyncOffset.toFixed(2)}s`}
+              </span>
+            </span>
+            <div className="sync-actions">
+              <button
+                type="button"
+                className="nudge-btn"
+                onClick={(e) => nudgeSync(e.shiftKey ? -1.0 : -0.25)}
+                title="Lyrics earlier (-0.25s, Shift for -1s)"
+                aria-label="Lyrics earlier"
+              >
+                <Minus size={12} />
+              </button>
+              <button
+                type="button"
+                className="nudge-btn"
+                onClick={(e) => nudgeSync(e.shiftKey ? 1.0 : 0.25)}
+                title="Lyrics later (+0.25s, Shift for +1s)"
+                aria-label="Lyrics later"
+              >
+                <Plus size={12} />
+              </button>
+              <button
+                type="button"
+                className="nudge-btn"
+                onClick={() => onChange({ lyricsSyncOffset: 0 })}
+                disabled={settings.lyricsSyncOffset === 0}
+                title="Reset sync offset"
+                aria-label="Reset sync offset"
+              >
+                <RotateCcw size={11} />
+              </button>
+            </div>
+          </div>
         </div>
 
         <div className="mac-divider" />

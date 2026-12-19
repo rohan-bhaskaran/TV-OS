@@ -5,6 +5,30 @@ export type ControlOrientation = 'horizontal' | 'vertical';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlayerPreference = 'music_first' | 'music_only' | 'any';
 
+export type LyricsStyle =
+  | 'ship'
+  | 'fisheye'
+  | 'visual'
+  | 'fisheye_visual'
+  | 'codestyle'
+  | 'codestyle_visual'
+  | 'branches'
+  | 'web'
+  | 'constellation'
+  | 'native_messages'
+  | 'native_money'
+  | 'native_map'
+  | 'native_notifications';
+
+export type LyricsFont =
+  | 'sf_pro'
+  | 'sf_rounded'
+  | 'new_york'
+  | 'helvetica_neue'
+  | 'avenir_next'
+  | 'futura'
+  | 'didot';
+
 export type RgbTuple = [number, number, number]; // normalized 0..1
 
 export interface RimPalette {
@@ -26,6 +50,13 @@ export interface LumnSettings {
   ambientOverride: boolean;
   ambientColor: string; // hex #rrggbb
   ambientColor2: string; // hex #rrggbb
+  lyricsEnabled: boolean;
+  lyricsFont: LyricsFont;
+  lyricsSize: number; // 0.70..1.45 (default 1.0)
+  lyricsMatchAlbumColor: boolean;
+  lyricsTextColor: string;
+  lyricsHighlightColor: string;
+  lyricsSecondaryColor: string;
   lyricsSyncOffset: number; // seconds, e.g. -2.0..+2.0
   motionArtwork: boolean;
   playerPreference: PlayerPreference;
@@ -44,6 +75,13 @@ export const DEFAULT_SETTINGS: LumnSettings = {
   ambientOverride: false,
   ambientColor: '#ff3d33',
   ambientColor2: '#7333e6',
+  lyricsEnabled: true,
+  lyricsFont: 'sf_pro',
+  lyricsSize: 1.0,
+  lyricsMatchAlbumColor: true,
+  lyricsTextColor: '#e5e5e0',
+  lyricsHighlightColor: '#e89f96',
+  lyricsSecondaryColor: '#fbf9f5',
   lyricsSyncOffset: 0,
   motionArtwork: true,
   playerPreference: 'music_first',

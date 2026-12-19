@@ -1,6 +1,46 @@
 import type { LrcLine } from '../types';
 
 const TIMESTAMP_RE = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const WORD_TAG_RE = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with',
+  'by', 'is', 'am', 'are', 'was', 'were', 'be', 'been', 'it', 'its', 'i', 'me', 'my',
+  'you', 'your', 'we', 'us', 'our', 'they', 'them', 'he', 'him', 'she', 'her', 'so',
+  'that', 'this', 'just', 'like', 'as', 'if', 'not', 'no', 'do', 'dont', "don't",
+  'im', "i'm", 'oh', 'ooh', 'yeah', 'uh', 'ya', 'from', 'up', 'out', 'all', 'can',
+]);
+
+export interface TimedWord {
+  text: string;
+  start: number;
+  end: number;
+  emphasis: boolean;
+}
+
+export interface TimedLyricLine {
+  time: number;
+  endTime: number;
+  text: string;
+  words: TimedWord[];
+}
+
+export interface ActiveLyricState {
+  lineIndex: number;
+  wordIndex: number;
+  wordProgress: number;
+  lineProgress: number;
+  activeLine: TimedLyricLine | null;
+  prevLine: TimedLyricLine | null;
+  nextLine: TimedLyricLine | null;
+}
+
+function parseTagTime(minsStr: string, secsStr: string, fracStr?: string): number {
+  const mins = Number(minsStr);
+  const secs = Number(secsStr);
+  const f = fracStr || '0';
+  return mins * 60 + secs + Number(f) / Math.pow(10, f.length);
+}
 
 /**
  * Parses standard LRC synced lyrics (from LRCLIB) into sorted timestamped lines.
@@ -12,11 +52,7 @@ export function parseLrc(raw: string): LrcLine[] {
     TIMESTAMP_RE.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = TIMESTAMP_RE.exec(rawLine)) !== null) {
-      const mins = Number(match[1]);
-      const secs = Number(match[2]);
-      const fracStr = match[3] || '0';
-      const frac = Number(fracStr) / Math.pow(10, fracStr.length);
-      timestamps.push(mins * 60 + secs + frac);
+      timestamps.push(parseTagTime(match[1], match[2], match[3]));
     }
     if (timestamps.length === 0) continue;
     const text = rawLine.replace(TIMESTAMP_RE, '').trim();
@@ -28,11 +64,117 @@ export function parseLrc(raw: string): LrcLine[] {
   return lines;
 }
 
+function isEmphasisCandidate(word: string): boolean {
+  const clean = word.toLowerCase().replace(/[^a-z0-9']/g, '');
+  if (clean.length < 4) return false;
+  return !STOP_WORDS.has(clean);
+}
+
+function pickEmphasisIndices(words: string[]): Set<number> {
+  const result = new Set<number>();
+  if (words.length === 0) return result;
+  let bestIdx = -1;
+  let bestScore = -1;
+  for (let i = 0; i < words.length; i++) {
+    const clean = words[i].toLowerCase().replace(/[^a-z0-9']/g, '');
+    if (!isEmphasisCandidate(words[i])) continue;
+    // Favor substantive words near the middle/end of the line
+    const score = clean.length + (i >= Math.floor(words.length * 0.4) ? 1.5 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx >= 0) {
+    result.add(bestIdx);
+  } else {
+    result.add(words.length - 1);
+  }
+  return result;
+}
+
+/**
+ * Converts LRC lines into word-by-word timed lines.
+ * Supports enhanced LRC `<mm:ss.xx>` word timestamps when present, and synthesizes
+ * natural character-weighted word timings from line intervals otherwise.
+ */
+export function buildTimedLines(lines: LrcLine[], totalDuration = 0): TimedLyricLine[] {
+  const nonEmpty = lines.filter((l) => l.text.trim().length > 0);
+  return nonEmpty.map((line, idx) => {
+    const nextTime = nonEmpty[idx + 1]?.time;
+    const rawSpan =
+      nextTime !== undefined
+        ? Math.max(0.6, nextTime - line.time)
+        : totalDuration > line.time
+          ? Math.min(6.0, Math.max(1.6, totalDuration - line.time))
+          : 4.0;
+    const cleanText = line.text.replace(WORD_TAG_RE, '').replace(/\s+/g, ' ').trim();
+    const fallbackEnd = line.time + Math.min(rawSpan, Math.max(1.8, cleanText.split(' ').length * 0.62));
+    const endTime = nextTime !== undefined ? Math.min(nextTime, fallbackEnd) : fallbackEnd;
+
+    // Check for enhanced LRC word tags (<mm:ss.xx>)
+    WORD_TAG_RE.lastIndex = 0;
+    const tagMatches = Array.from(line.text.matchAll(WORD_TAG_RE));
+    if (tagMatches.length > 0) {
+      const segments: Array<{ start: number; text: string }> = [];
+      const firstIndex = tagMatches[0].index ?? 0;
+      const leadText = line.text.slice(0, firstIndex).trim();
+      if (leadText) {
+        segments.push({ start: line.time, text: leadText });
+      }
+      for (let i = 0; i < tagMatches.length; i++) {
+        const m = tagMatches[i];
+        const segStart = parseTagTime(m[1], m[2], m[3]);
+        const from = (m.index ?? 0) + m[0].length;
+        const to = i + 1 < tagMatches.length ? (tagMatches[i + 1].index ?? line.text.length) : line.text.length;
+        const segText = line.text.slice(from, to).trim();
+        if (segText) {
+          for (const w of segText.split(/\s+/)) {
+            segments.push({ start: segStart, text: w });
+          }
+        }
+      }
+      const emphSet = pickEmphasisIndices(segments.map((s) => s.text));
+      const words: TimedWord[] = segments.map((seg, i) => {
+        const nextStart = segments[i + 1]?.start ?? endTime;
+        return {
+          text: seg.text,
+          start: seg.start,
+          end: Math.max(seg.start + 0.12, nextStart),
+          emphasis: emphSet.has(i),
+        };
+      });
+      return { time: line.time, endTime, text: cleanText, words };
+    }
+
+    // Standard line LRC: distribute words proportionally by character weight + punctuation pauses
+    const rawWords = cleanText.split(/\s+/).filter(Boolean);
+    const emphSet = pickEmphasisIndices(rawWords);
+    const singingSpan = Math.max(0.5, (endTime - line.time) * 0.9);
+    const weights = rawWords.map((w) => {
+      const base = Math.max(2, w.replace(/[^a-zA-Z0-9]/g, '').length);
+      const pause = /[,.;!?]$/.test(w) ? 2.2 : 0;
+      return base + pause;
+    });
+    const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+    let cursor = line.time;
+    const words: TimedWord[] = rawWords.map((w, i) => {
+      const dur = (weights[i] / totalWeight) * singingSpan;
+      const start = cursor;
+      const end = i === rawWords.length - 1 ? Math.max(start + dur, endTime) : start + dur;
+      cursor = start + dur;
+      return { text: w, start, end, emphasis: emphSet.has(i) };
+    });
+
+    return { time: line.time, endTime, text: cleanText, words };
+  });
+}
+
 /**
  * Finds the active lyric line index for the given playback time + user sync nudge offset.
  */
 export function findActiveLineIndex(
-  lines: LrcLine[],
+  lines: Pick<LrcLine, 'time'>[],
   currentTimeSec: number,
   syncOffsetSec: number
 ): number {
@@ -51,6 +193,58 @@ export function findActiveLineIndex(
     }
   }
   return ans;
+}
+
+/**
+ * Computes active line, active word index, and 0..1 progress values at 60 FPS.
+ */
+export function getActiveLyricState(
+  timedLines: TimedLyricLine[],
+  currentTimeSec: number,
+  syncOffsetSec: number
+): ActiveLyricState {
+  const lineIndex = findActiveLineIndex(timedLines, currentTimeSec, syncOffsetSec);
+  if (lineIndex < 0) {
+    return {
+      lineIndex: -1,
+      wordIndex: -1,
+      wordProgress: 0,
+      lineProgress: 0,
+      activeLine: null,
+      prevLine: null,
+      nextLine: timedLines[0] ?? null,
+    };
+  }
+
+  const adjusted = currentTimeSec + syncOffsetSec;
+  const activeLine = timedLines[lineIndex];
+  const lineSpan = Math.max(0.2, activeLine.endTime - activeLine.time);
+  const lineProgress = Math.max(0, Math.min(1, (adjusted - activeLine.time) / lineSpan));
+
+  let wordIndex = 0;
+  for (let i = 0; i < activeLine.words.length; i++) {
+    if (adjusted >= activeLine.words[i].start) {
+      wordIndex = i;
+    } else {
+      break;
+    }
+  }
+
+  const activeWord = activeLine.words[wordIndex];
+  const wordSpan = activeWord ? Math.max(0.08, activeWord.end - activeWord.start) : 1;
+  const wordProgress = activeWord
+    ? Math.max(0, Math.min(1, (adjusted - activeWord.start) / wordSpan))
+    : 0;
+
+  return {
+    lineIndex,
+    wordIndex,
+    wordProgress,
+    lineProgress,
+    activeLine,
+    prevLine: lineIndex > 0 ? timedLines[lineIndex - 1] : null,
+    nextLine: lineIndex + 1 < timedLines.length ? timedLines[lineIndex + 1] : null,
+  };
 }
 
 /** Extracts an 11-char YouTube video ID from youtube.com, music.youtube.com, or youtu.be URLs. */
