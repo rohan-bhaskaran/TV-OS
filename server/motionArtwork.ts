@@ -37,6 +37,7 @@ const ALLOWED_STATIC_HOSTS = new Set([
   'i.ytimg.com',
   'img.youtube.com',
   'lh3.googleusercontent.com',
+  'yt3.googleusercontent.com',
   'yt3.ggpht.com',
   'mvod.itunes.apple.com',
 ]);

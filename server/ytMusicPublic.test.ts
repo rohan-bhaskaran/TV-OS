@@ -1,66 +1,123 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanPublicArtist,
-  extractTracksFromInitialData,
-  extractYtInitialData,
   parseClockDuration,
+  parseYtmRadioTracks,
+  parseYtmSearchTracks,
+  parseYtmSuggestions,
+  upscaleYtmThumb,
 } from './ytMusicPublic.js';
+import { isAllowedMediaUrl } from './motionArtwork.js';
 
-describe('Public YouTube Music parser helpers', () => {
-  it('parses mm:ss and hh:mm:ss durations and cleans Topic/VEVO channel suffixes', () => {
-    expect(parseClockDuration('2:56')).toBe(176);
+describe('Pure YouTube Music (music.youtube.com WEB_REMIX) parsers', () => {
+  it('parses durations, cleans artists, upscales square thumbs, and allows yt3.googleusercontent.com', () => {
+    expect(parseClockDuration('2:57')).toBe(177);
     expect(parseClockDuration('1:02:10')).toBe(3730);
-    expect(parseClockDuration('LIVE')).toBe(0);
     expect(cleanPublicArtist('Sai Abhyankkar - Topic')).toBe('Sai Abhyankkar');
-    expect(cleanPublicArtist('TheWeekndVEVO')).toBe('TheWeeknd');
+    const upscaled = upscaleYtmThumb(
+      'https://yt3.googleusercontent.com/abc123=w120-h120-l90-rj'
+    );
+    expect(upscaled).toBe('https://yt3.googleusercontent.com/abc123=w544-h544-l90-rj');
+    expect(isAllowedMediaUrl(upscaled)).toBe(true);
   });
 
-  it('extracts ytInitialData JSON from YouTube HTML and collects deduplicated music tracks', () => {
-    const mockData = {
+  it('parses Songs-only musicResponsiveListItemRenderer nodes from search', () => {
+    const mockSearch = {
       contents: [
         {
-          playlistPanelVideoRenderer: {
-            videoId: 'F2OGz6KtnIk',
-            title: { simpleText: 'FA FA FA' },
-            shortBylineText: { runs: [{ text: 'Sai Abhyankkar - Topic' }] },
-            lengthText: { simpleText: '2:56' },
-            thumbnail: { thumbnails: [{ url: 'https://i.ytimg.com/vi/F2OGz6KtnIk/hqdefault.jpg' }] },
-          },
-        },
-        {
-          compactVideoRenderer: {
-            videoId: 'dX3k_QDnzHE',
-            title: { runs: [{ text: 'Midnight City' }] },
-            longBylineText: { runs: [{ text: 'M83' }] },
-            lengthText: { simpleText: '4:03' },
-            thumbnail: { thumbnails: [{ url: 'https://i.ytimg.com/vi/dX3k_QDnzHE/hqdefault.jpg' }] },
-          },
-        },
-        {
-          // Duplicate & non-music 2-hour compilation should be skipped
-          videoRenderer: {
-            videoId: 'abcDEF12345',
-            title: { simpleText: '3 Hour Study Stream' },
-            ownerText: { runs: [{ text: 'LongStream' }] },
-            lengthText: { simpleText: '3:00:00' },
+          musicResponsiveListItemRenderer: {
+            playlistItemData: { videoId: 'slL2-2sNW_E' },
+            flexColumns: [
+              {
+                musicResponsiveListItemFlexColumnRenderer: {
+                  text: { runs: [{ text: 'FA FA FA (From "O.M: Operation Mole")' }] },
+                },
+              },
+              {
+                musicResponsiveListItemFlexColumnRenderer: {
+                  text: {
+                    runs: [
+                      {
+                        text: 'Sai Abhyankkar & Thamizh Aadhavan • FA FA FA (From "O.M: Operation Mole") • 2:57',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+            thumbnail: {
+              musicThumbnailRenderer: {
+                thumbnail: {
+                  thumbnails: [
+                    { url: 'https://yt3.googleusercontent.com/test=w120-h120-l90-rj' },
+                  ],
+                },
+              },
+            },
           },
         },
       ],
     };
 
-    const html = `<html><script>var ytInitialData = ${JSON.stringify(mockData)};</script></html>`;
-    const parsed = extractYtInitialData(html);
-    expect(parsed).not.toBeNull();
-
-    const tracks = extractTracksFromInitialData(parsed, 10, 'F2OGz6KtnIk');
+    const tracks = parseYtmSearchTracks(mockSearch, 10);
     expect(tracks).toHaveLength(1);
     expect(tracks[0]).toEqual({
-      id: 'dX3k_QDnzHE',
-      title: 'Midnight City',
-      artist: 'M83',
-      album: 'YouTube Music',
-      duration: 243,
-      artworkUrl: 'https://i.ytimg.com/vi/dX3k_QDnzHE/hqdefault.jpg',
+      id: 'slL2-2sNW_E',
+      title: 'FA FA FA (From "O.M: Operation Mole")',
+      artist: 'Sai Abhyankkar & Thamizh Aadhavan',
+      album: 'FA FA FA (From "O.M: Operation Mole")',
+      duration: 177,
+      artworkUrl: 'https://yt3.googleusercontent.com/test=w544-h544-l90-rj',
     });
+  });
+
+  it('parses RDAMVM Up Next Radio playlistPanelVideoRenderer tracks and search suggestions', () => {
+    const mockNext = {
+      contents: [
+        {
+          playlistPanelVideoRenderer: {
+            videoId: 'F2OGz6KtnIk',
+            title: { runs: [{ text: 'FA FA FA' }] },
+            longBylineText: { runs: [{ text: 'Sai Abhyankkar • O.M • 2026' }] },
+            lengthText: { runs: [{ text: '2:57' }] },
+          },
+        },
+        {
+          playlistPanelVideoRenderer: {
+            videoId: 'wkz07LzGpcY',
+            title: { runs: [{ text: 'Veezha Veera' }] },
+            longBylineText: { runs: [{ text: 'Sai Abhyankkar & Tippu • O.M • 2026' }] },
+            lengthText: { runs: [{ text: '3:57' }] },
+            thumbnail: {
+              thumbnails: [
+                { url: 'https://yt3.googleusercontent.com/veezha=w544-h544-l90-rj' },
+              ],
+            },
+          },
+        },
+      ],
+    };
+
+    const radio = parseYtmRadioTracks(mockNext, 10, 'F2OGz6KtnIk');
+    expect(radio).toHaveLength(1);
+    expect(radio[0]).toEqual({
+      id: 'wkz07LzGpcY',
+      title: 'Veezha Veera',
+      artist: 'Sai Abhyankkar & Tippu',
+      album: 'O.M',
+      duration: 237,
+      artworkUrl: 'https://yt3.googleusercontent.com/veezha=w544-h544-l90-rj',
+    });
+
+    const mockSug = {
+      contents: [
+        {
+          searchSuggestionRenderer: {
+            navigationEndpoint: { searchEndpoint: { query: 'sai abhyankkar songs' } },
+          },
+        },
+      ],
+    };
+    expect(parseYtmSuggestions(mockSug)).toEqual(['sai abhyankkar songs']);
   });
 });
