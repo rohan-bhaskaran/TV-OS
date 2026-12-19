@@ -1,0 +1,222 @@
+import { useEffect, useRef } from 'react';
+
+interface YTPlayerInstance {
+  loadVideoById(videoId: string): void;
+  cueVideoById(videoId: string): void;
+  playVideo(): void;
+  pauseVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  setVolume(volume: number): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  getPlayerState(): number;
+  destroy(): void;
+}
+
+interface YTNamespace {
+  Player: new (
+    el: HTMLElement | string,
+    opts: {
+      height?: string | number;
+      width?: string | number;
+      videoId?: string;
+      playerVars?: Record<string, number | string>;
+      events?: {
+        onReady?: (e: { target: YTPlayerInstance }) => void;
+        onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+        onError?: (e: { data: number }) => void;
+      };
+    }
+  ) => YTPlayerInstance;
+  PlayerState: {
+    UNSTARTED: -1;
+    ENDED: 0;
+    PLAYING: 1;
+    PAUSED: 2;
+    BUFFERING: 3;
+    CUED: 5;
+  };
+}
+
+declare global {
+  interface Window {
+    YT?: YTNamespace;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+let apiPromise: Promise<YTNamespace> | null = null;
+
+function loadYouTubeIframeApi(): Promise<YTNamespace> {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (apiPromise) return apiPromise;
+
+  apiPromise = new Promise((resolve) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      prev?.();
+      if (window.YT) resolve(window.YT);
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    document.head.appendChild(tag);
+  });
+  return apiPromise;
+}
+
+export interface PlayerHandle {
+  play: () => void;
+  pause: () => void;
+  seekTo: (sec: number) => void;
+  setVolume: (vol: number) => void;
+}
+
+interface YouTubePlayerProps {
+  videoId: string | null;
+  volume: number;
+  autoPlay: boolean;
+  onReady: (handle: PlayerHandle) => void;
+  onStateChange: (playing: boolean) => void;
+  onProgress: (currentTime: number, duration: number) => void;
+  onEnded: () => void;
+  onError: (code: number) => void;
+}
+
+export function YouTubePlayer({
+  videoId,
+  volume,
+  autoPlay,
+  onReady,
+  onStateChange,
+  onProgress,
+  onEnded,
+  onError,
+}: YouTubePlayerProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<YTPlayerInstance | null>(null);
+  const readyRef = useRef(false);
+  const loadedIdRef = useRef<string | null>(null);
+
+  const callbacksRef = useRef({ onReady, onStateChange, onProgress, onEnded, onError });
+  callbacksRef.current = { onReady, onStateChange, onProgress, onEnded, onError };
+
+  useEffect(() => {
+    let cancelled = false;
+    let pollTimer: number | null = null;
+
+    loadYouTubeIframeApi().then((YT) => {
+      if (cancelled || !hostRef.current) return;
+      const mount = document.createElement('div');
+      hostRef.current.innerHTML = '';
+      hostRef.current.appendChild(mount);
+
+      const player = new YT.Player(mount, {
+        height: '180',
+        width: '320',
+        videoId: videoId ?? undefined,
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: (e) => {
+            if (cancelled) return;
+            readyRef.current = true;
+            loadedIdRef.current = videoId;
+            e.target.setVolume(volume);
+            callbacksRef.current.onReady({
+              play: () => e.target.playVideo(),
+              pause: () => e.target.pauseVideo(),
+              seekTo: (sec) => e.target.seekTo(Math.max(0, sec), true),
+              setVolume: (v) => e.target.setVolume(Math.max(0, Math.min(100, Math.round(v)))),
+            });
+          },
+          onStateChange: (e) => {
+            if (cancelled) return;
+            if (e.data === 1) {
+              callbacksRef.current.onStateChange(true);
+            } else if (e.data === 2 || e.data === 5 || e.data === -1) {
+              callbacksRef.current.onStateChange(false);
+            } else if (e.data === 0) {
+              callbacksRef.current.onStateChange(false);
+              callbacksRef.current.onEnded();
+            }
+          },
+          onError: (e) => {
+            if (!cancelled) callbacksRef.current.onError(e.data);
+          },
+        },
+      });
+
+      playerRef.current = player;
+
+      pollTimer = window.setInterval(() => {
+        if (!readyRef.current || !playerRef.current) return;
+        try {
+          const cur = playerRef.current.getCurrentTime?.() ?? 0;
+          const dur = playerRef.current.getDuration?.() ?? 0;
+          if (Number.isFinite(cur) && Number.isFinite(dur)) {
+            callbacksRef.current.onProgress(cur, dur);
+          }
+        } catch {
+          // Ignore transient iframe bridge reads
+        }
+      }, 200);
+    });
+
+    return () => {
+      cancelled = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      readyRef.current = false;
+      try {
+        playerRef.current?.destroy();
+      } catch {
+        // Ignore teardown race
+      }
+      playerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load new video when track changes
+  useEffect(() => {
+    if (!readyRef.current || !playerRef.current || !videoId) return;
+    if (loadedIdRef.current === videoId) return;
+    loadedIdRef.current = videoId;
+    if (autoPlay) {
+      playerRef.current.loadVideoById(videoId);
+    } else {
+      playerRef.current.cueVideoById(videoId);
+    }
+  }, [videoId, autoPlay]);
+
+  useEffect(() => {
+    if (!readyRef.current || !playerRef.current) return;
+    playerRef.current.setVolume(Math.max(0, Math.min(100, Math.round(volume))));
+  }, [volume]);
+
+  // Kept visually off-screen (not display:none so YouTube playback remains allowed by Chrome/Edge)
+  return (
+    <div
+      ref={hostRef}
+      aria-hidden="true"
+      style={{
+        position: 'fixed',
+        width: 1,
+        height: 1,
+        opacity: 0.001,
+        pointerEvents: 'none',
+        bottom: 0,
+        right: 0,
+        overflow: 'hidden',
+      }}
+    />
+  );
+}

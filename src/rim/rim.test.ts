@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { colorAtReference, phiCdf, thickAtReference } from './rimShader';
+import {
+  extractPaletteFromRgba,
+  hexToRgb,
+  hsvToRgb,
+  rgbToHex,
+  rgbToHsv,
+} from './dominantColors';
+import { extractYouTubeVideoId, findActiveLineIndex, parseLrc } from '../lyrics/lrcParser';
+import { edgeMaskAlpha, mirroredTileU } from '../backdrop/mirroredArtShader';
+import { MusicSyncClock } from '../audio/musicSyncClock';
+import type { RgbTuple } from '../types';
+
+// Exact 8 reference vectors extracted from ARKProprietary.Lumn v1.1.2.0 (Lumn.rim.json)
+const LUMN_RIM_CASES: Array<{
+  name: string;
+  hot: RgbTuple;
+  deep: RgbTuple;
+  balance: number;
+  bloom: number;
+  glow: number;
+  phase: number;
+  thickness: number;
+  time: number;
+}> = [
+  { name: 'default', hot: [1, 0.24, 0.2], deep: [0.55, 0.05, 0.07], balance: 0.5, bloom: 0, glow: 1, phase: 0, thickness: 1, time: 0 },
+  { name: 'blue_purple', hot: [0.2, 0.5, 1], deep: [0.45, 0.2, 0.9], balance: 0.6, bloom: 0, glow: 1, phase: 0.37, thickness: 1, time: 3.7 },
+  { name: 'thin_noglow', hot: [1, 0.24, 0.2], deep: [0.55, 0.05, 0.07], balance: 0.5, bloom: 0, glow: 0, phase: 0.12, thickness: 0.15, time: 1.3 },
+  { name: 'thick_maxglow', hot: [0.1, 0.9, 0.5], deep: [0.05, 0.3, 0.8], balance: 0.7, bloom: 0, glow: 3, phase: 0.81, thickness: 2.5, time: 5.2 },
+  { name: 'glow2', hot: [1, 0.55, 0.1], deep: [0.1, 0.7, 0.7], balance: 0.54, bloom: 0, glow: 2, phase: 0.5, thickness: 1, time: 2 },
+  { name: 'bloom', hot: [1, 0.24, 0.2], deep: [0.55, 0.05, 0.07], balance: 0.5, bloom: 0.8, glow: 1, phase: 0.25, thickness: 1, time: 0.9 },
+  { name: 'glow_half', hot: [0.9, 0.1, 0.5], deep: [0.3, 0.1, 0.8], balance: 0.4, bloom: 0, glow: 0.5, phase: 0.66, thickness: 1.6, time: 7.7 },
+  { name: 'neutral_white', hot: [1, 1, 1], deep: [0.84, 0.84, 0.84], balance: 0.5, bloom: 0, glow: 1, phase: 0.05, thickness: 1, time: 4.4 },
+];
+
+describe('Rim shader math (Lumn.Rim.hlsl + Lumn.rim.json vectors)', () => {
+  it('computes Normal CDF Phi within Abramowitz-Stegun 7.1.26 precision', () => {
+    expect(phiCdf(0)).toBeCloseTo(0.5, 6);
+    expect(phiCdf(1)).toBeCloseTo(0.8413447, 5);
+    expect(phiCdf(-1)).toBeCloseTo(0.1586553, 5);
+    expect(phiCdf(6)).toBeCloseTo(1.0, 6);
+  });
+
+  it('produces valid bounded colors and thicknesses across all 8 Lumn.rim.json cases', () => {
+    for (const c of LUMN_RIM_CASES) {
+      const thick = thickAtReference(c.phase, c.time, c.thickness, c.bloom);
+      expect(thick).toBeGreaterThanOrEqual(2.0);
+      const col = colorAtReference(c.phase, c.balance, c.hot, c.deep, c.bloom);
+      for (const ch of col) {
+        expect(ch).toBeGreaterThanOrEqual(0);
+        expect(ch).toBeLessThanOrEqual(1);
+      }
+    }
+    const base = thickAtReference(0.25, 0.9, 1.0, 0);
+    const bloomed = thickAtReference(0.25, 0.9, 1.0, 0.8);
+    expect(bloomed - base).toBeCloseTo(7.2, 5);
+  });
+});
+
+describe('MirroredArtView shader math', () => {
+  it('mirrors odd neighbor tiles cleanly around the center tile', () => {
+    expect(mirroredTileU(0.25)).toBeCloseTo(0.25, 6);
+    expect(mirroredTileU(1.25)).toBeCloseTo(0.75, 6);
+    expect(mirroredTileU(-0.25)).toBeCloseTo(0.25, 6);
+  });
+
+  it('blends edges smoothly from solid (1) at borders to clear (0) in the center', () => {
+    expect(edgeMaskAlpha(0, 1000, 0.2, 0.45)).toBe(1);
+    expect(edgeMaskAlpha(500, 1000, 0.2, 0.45)).toBe(0);
+    expect(edgeMaskAlpha(1000, 1000, 0.2, 0.45)).toBe(1);
+  });
+});
+
+describe('MusicSyncClock', () => {
+  it('freezes time in off mode and accelerates with bloom in music_sync mode', () => {
+    const clock = new MusicSyncClock();
+    const offFrame = clock.step(0.016, 'off', true, false);
+    expect(offFrame.time).toBe(0);
+    expect(offFrame.bloom).toBe(0);
+
+    const idle = clock.step(0.016, 'idle', true, false);
+    expect(idle.time).toBeGreaterThan(0);
+
+    clock.reset();
+    const normal = clock.step(0.016, 'music_sync', true, true, {
+      bloom: 0,
+      energy: 0.1,
+      bpm: 120,
+      isBeat: false,
+    });
+    clock.reset();
+    const drop = clock.step(0.016, 'music_sync', true, true, {
+      bloom: 0.9,
+      energy: 0.8,
+      bpm: 140,
+      isBeat: true,
+    });
+    expect(drop.time).toBeGreaterThan(normal.time);
+    expect(drop.bloom).toBeGreaterThan(0.2);
+    expect(drop.bpm).toBe(140);
+  });
+});
+
+describe('Dominant color extraction and HSV conversion', () => {
+  it('extracts two distinct vivid colors plus three UI accents from split artwork', () => {
+    const pixels = new Uint8ClampedArray(64 * 4);
+    for (let i = 0; i < 40; i++) {
+      pixels.set([240, 40, 60, 255], i * 4);
+    }
+    for (let i = 40; i < 64; i++) {
+      pixels.set([20, 210, 230, 255], i * 4);
+    }
+    const palette = extractPaletteFromRgba(pixels);
+    expect(palette.hot[0]).toBeGreaterThan(0.7);
+    expect(palette.deep[2]).toBeGreaterThan(0.7);
+    expect(palette.balance).toBeGreaterThan(0.5);
+    expect(palette.accents).toHaveLength(3);
+  });
+
+  it('round-trips hex <-> RGB and RGB <-> HSV', () => {
+    expect(rgbToHex(hexToRgb('#f95482'))).toBe('#f95482');
+    const rgb = hexToRgb('#3b82f6');
+    const [h, s, v] = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+    const back = hsvToRgb(h, s, v);
+    expect(back[0]).toBeCloseTo(rgb[0], 4);
+    expect(back[1]).toBeCloseTo(rgb[1], 4);
+    expect(back[2]).toBeCloseTo(rgb[2], 4);
+  });
+});
+
+describe('LRCLIB parser and YouTube Music URL extractor', () => {
+  it('parses synced LRC timestamps and applies sync nudge offset', () => {
+    const lrc = '[00:10.00] First line\n[00:15.50] Second line\n[00:22.00] Third line';
+    const lines = parseLrc(lrc);
+    expect(lines).toHaveLength(3);
+    expect(findActiveLineIndex(lines, 12.0, 0)).toBe(0);
+    expect(findActiveLineIndex(lines, 15.3, 0.25)).toBe(1);
+    expect(findActiveLineIndex(lines, 15.6, -0.25)).toBe(0);
+  });
+
+  it('extracts video IDs from YouTube Music, YouTube, and youtu.be URLs', () => {
+    expect(extractYouTubeVideoId('https://music.youtube.com/watch?v=ApXoWvfEYVU&feature=share')).toBe(
+      'ApXoWvfEYVU'
+    );
+    expect(extractYouTubeVideoId('https://youtu.be/47dtFZ8CFo8?si=abc')).toBe('47dtFZ8CFo8');
+    expect(extractYouTubeVideoId('ApXoWvfEYVU')).toBe('ApXoWvfEYVU');
+    expect(extractYouTubeVideoId('https://example.com/nope')).toBeNull();
+  });
+});

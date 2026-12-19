@@ -1,0 +1,123 @@
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import type { LumnSettings, RimPalette } from '../types';
+import { RimRenderer } from '../rim/rimShader';
+import { hexToRgb, lerpRgb } from '../rim/dominantColors';
+import type { BeatDetector } from '../audio/beatDetector';
+import { MusicSyncClock } from '../audio/musicSyncClock';
+
+interface RimOverlayProps {
+  settings: LumnSettings;
+  palette: RimPalette;
+  isPlaying: boolean;
+  beatDetector: BeatDetector;
+  bloomRef?: MutableRefObject<number>;
+  onBpmChange?: (bpm: number | null) => void;
+}
+
+export function RimOverlay({
+  settings,
+  palette,
+  isPlaying,
+  beatDetector,
+  bloomRef,
+  onBpmChange,
+}: RimOverlayProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
+
+  const stateRef = useRef({
+    settings,
+    palette,
+    isPlaying,
+    onBpmChange,
+  });
+  stateRef.current = { settings, palette, isPlaying, onBpmChange };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let renderer: RimRenderer;
+    try {
+      renderer = new RimRenderer(canvas);
+    } catch (err) {
+      setWebglError(err instanceof Error ? err.message : 'WebGL2 unavailable');
+      return;
+    }
+
+    const clock = new MusicSyncClock();
+    let rafId = 0;
+    let lastMs = performance.now();
+    let curHot = [...stateRef.current.palette.hot] as [number, number, number];
+    let curDeep = [...stateRef.current.palette.deep] as [number, number, number];
+    let curBalance = stateRef.current.palette.balance;
+    let lastReportedBpm: number | null = null;
+
+    const tick = (nowMs: number) => {
+      rafId = window.requestAnimationFrame(tick);
+      if (document.hidden) {
+        lastMs = nowMs;
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+
+      const { settings: s, palette: p, isPlaying: playing, onBpmChange: reportBpm } = stateRef.current;
+
+      const targetHot = s.ambientOverride ? hexToRgb(s.ambientColor) : p.hot;
+      const targetDeepRaw = s.ambientOverride ? hexToRgb(s.ambientColor2) : p.deep;
+      const targetDeep = s.gradientMode === 'one' ? targetHot : targetDeepRaw;
+      const targetBalance = s.gradientMode === 'one' ? 0.5 : p.balance;
+
+      const colorStep = 1 - Math.exp(-dt * 4.5);
+      curHot = lerpRgb(curHot, targetHot, colorStep);
+      curDeep = lerpRgb(curDeep, targetDeep, colorStep);
+      curBalance += (targetBalance - curBalance) * colorStep;
+
+      const beat =
+        s.animationMode === 'music_sync'
+          ? beatDetector.sample(dt, nowMs, playing)
+          : undefined;
+
+      const frame = clock.step(dt, s.animationMode, playing, beatDetector.isActive, beat);
+
+      if (bloomRef) {
+        bloomRef.current = frame.bloom;
+      }
+
+      if (frame.bpm !== lastReportedBpm) {
+        lastReportedBpm = frame.bpm;
+        reportBpm?.(frame.bpm);
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.render({
+        widthPts: window.innerWidth,
+        heightPts: window.innerHeight,
+        scale: dpr,
+        time: frame.time,
+        phase: frame.phase,
+        corner: s.cornerRadius,
+        balance: curBalance,
+        bloom: frame.bloom,
+        hot: curHot,
+        deep: curDeep,
+        thickMul: s.rimThickness,
+        glow: s.rimGlow,
+      });
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      renderer.dispose();
+    };
+  }, [beatDetector, bloomRef]);
+
+  if (webglError) {
+    return null;
+  }
+
+  return <canvas ref={canvasRef} aria-hidden="true" className="rim-overlay-canvas" />;
+}

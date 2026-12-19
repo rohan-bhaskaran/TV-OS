@@ -1,0 +1,87 @@
+export type GradientMode = 'one' | 'two';
+export type AnimationMode = 'default' | 'music_sync' | 'idle' | 'off';
+export type RepeatMode = 'off' | 'all' | 'one';
+export type PlayerPreference = 'music_first' | 'music_only' | 'any';
+
+export type RgbTuple = [number, number, number]; // normalized 0..1
+
+export interface RimPalette {
+  hot: RgbTuple;
+  deep: RgbTuple;
+  balance: number; // 0.15..0.85
+  accents: [RgbTuple, RgbTuple, RgbTuple]; // AccentColor1, AccentColor2, AccentColor3
+}
+
+export interface LumnSettings {
+  gradientMode: GradientMode;
+  animationMode: AnimationMode;
+  rimThickness: number; // 0.15..2.50 (default 1.0)
+  rimGlow: number; // 0.0..3.0 (default 1.0)
+  cornerRadius: number; // 0..32 pt (default 16)
+  ambientOverride: boolean;
+  ambientColor: string; // hex #rrggbb
+  ambientColor2: string; // hex #rrggbb
+  lyricsSyncOffset: number; // seconds, e.g. -2.0..+2.0
+  motionArtwork: boolean;
+  playerPreference: PlayerPreference;
+  showOverFullscreen: boolean;
+}
+
+export const DEFAULT_SETTINGS: LumnSettings = {
+  gradientMode: 'two',
+  animationMode: 'music_sync',
+  rimThickness: 1.0,
+  rimGlow: 1.15,
+  cornerRadius: 16,
+  ambientOverride: false,
+  ambientColor: '#ff3d33',
+  ambientColor2: '#7333e6',
+  lyricsSyncOffset: 0,
+  motionArtwork: true,
+  playerPreference: 'music_first',
+  showOverFullscreen: true,
+};
+
+export interface Track {
+  id: string; // 11-char YouTube videoId
+  title: string;
+  artist: string;
+  album: string;
+  duration: number; // seconds (0 if unknown until loaded)
+  artworkUrl: string;
+}
+
+export interface CatalogArtwork {
+  artworkUrl: string | null;
+  motionUrl: string | null;
+  albumName: string | null;
+  source: 'apple' | 'fallback';
+}
+
+export interface Playlist {
+  id: string;
+  title: string;
+  itemCount: number;
+  artworkUrl: string;
+}
+
+export interface AuthStatus {
+  configured: boolean;
+  authenticated: boolean;
+  user: {
+    name: string;
+    picture?: string;
+  } | null;
+  redirectUri?: string;
+}
+
+export interface LrcLine {
+  time: number; // seconds
+  text: string;
+}
+
+export interface LyricsResult {
+  syncedLyrics: string | null;
+  plainLyrics: string | null;
+  instrumental: boolean;
+}
