@@ -34,9 +34,10 @@ export function MirroredArtBackdrop({
     isPlaying,
     motionEnabled,
     fullBleed,
+    visible,
     dim,
   });
-  stateRef.current = { hasMotionVideo, isPlaying, motionEnabled, fullBleed, dim };
+  stateRef.current = { hasMotionVideo, isPlaying, motionEnabled, fullBleed, visible, dim };
 
   // Load static artwork and upload only if current renderer is alive
   useEffect(() => {
@@ -77,6 +78,7 @@ export function MirroredArtBackdrop({
     let lastMs = performance.now();
     let animTime = 0;
     let lastSoftUpdateMs = 0;
+    let lastVideoTime = -1;
 
     const tick = (nowMs: number) => {
       if (disposed) return;
@@ -86,18 +88,26 @@ export function MirroredArtBackdrop({
         return;
       }
 
+      const s = stateRef.current;
+      if (!s.visible) {
+        lastMs = nowMs;
+        return;
+      }
+
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
 
-      const s = stateRef.current;
       const speed = s.motionEnabled ? (s.isPlaying ? 1.0 : 0.25) : 0.0;
       animTime += dt * speed;
 
       const vid = videoRef?.current;
       if (s.hasMotionVideo && s.motionEnabled && vid && vid.readyState >= 2 && vid.videoWidth > 0) {
-        const rebuildSoft = nowMs - lastSoftUpdateMs > 90;
-        renderer.uploadSource(vid, rebuildSoft);
-        if (rebuildSoft) lastSoftUpdateMs = nowMs;
+        if (vid.currentTime !== lastVideoTime) {
+          lastVideoTime = vid.currentTime;
+          const rebuildSoft = nowMs - lastSoftUpdateMs > 320;
+          renderer.uploadSource(vid, rebuildSoft);
+          if (rebuildSoft) lastSoftUpdateMs = nowMs;
+        }
       }
 
       renderer.render({

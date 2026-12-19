@@ -271,8 +271,11 @@ export function getActiveLyricState(
 export function extractYouTubeVideoId(input: string): string | null {
   const trimmed = input.trim();
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  // Also handle mobile share text containing a URL anywhere inside the pasted string
+  const urlMatch = /https?:\/\/[^\s]+/i.exec(trimmed);
+  const candidate = urlMatch ? urlMatch[0] : trimmed;
   try {
-    const url = new URL(trimmed);
+    const url = new URL(candidate);
     const host = url.hostname.replace(/^www\./, '');
     if (host === 'youtu.be') {
       const id = url.pathname.slice(1).split('/')[0];
@@ -282,7 +285,10 @@ export function extractYouTubeVideoId(input: string): string | null {
       const v = url.searchParams.get('v');
       if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
       const parts = url.pathname.split('/').filter(Boolean);
-      if ((parts[0] === 'embed' || parts[0] === 'shorts') && /^[a-zA-Z0-9_-]{11}$/.test(parts[1] || '')) {
+      if (
+        (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live') &&
+        /^[a-zA-Z0-9_-]{11}$/.test(parts[1] || '')
+      ) {
         return parts[1];
       }
     }

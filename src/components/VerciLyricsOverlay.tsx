@@ -204,11 +204,9 @@ function seededRand(seed: number): number {
 function ShipScene({
   state,
   colors,
-  time,
 }: {
   state: ActiveLyricState;
   colors: ResolvedColors;
-  time: number;
 }) {
   const line = state.activeLine;
   if (!line) return null;
@@ -218,19 +216,9 @@ function ShipScene({
   const startIdx = Math.max(0, state.wordIndex - (maxVisible - 1));
   const slice = line.words.slice(startIdx, Math.min(line.words.length, startIdx + maxVisible));
 
-  const driftX = Math.sin(time * 0.45) * 14;
-  const driftY = Math.cos(time * 0.35) * 8;
-  const rotY = Math.sin(time * 0.38) * 10 - 3;
-  const rotX = Math.cos(time * 0.3) * 5 + 2;
-
   return (
     <div className="verci-ship-stage">
-      <div
-        className="verci-ship-wall"
-        style={{
-          transform: `perspective(920px) translate3d(${driftX}px, ${driftY}px, 0) rotateY(${rotY}deg) rotateX(${rotX}deg)`,
-        }}
-      >
+      <div className="verci-ship-wall">
         {slice.map((w, localIdx) => {
           const absIdx = startIdx + localIdx;
           const arrived = absIdx <= state.wordIndex;
@@ -1189,20 +1177,28 @@ function NativeNotificationsScene({
    (Luminous harmonic wave + breathing acoustic halos while music plays before vocals)
    ============================================================================ */
 
-const WAVE_BARS = [0.42, 0.72, 0.56, 0.94, 1.0, 0.88, 0.62, 0.76, 0.44];
+const WAVE_BARS = [
+  { amp: 0.42, delay: '0s', dur: '1.18s' },
+  { amp: 0.72, delay: '-0.22s', dur: '0.96s' },
+  { amp: 0.56, delay: '-0.54s', dur: '1.32s' },
+  { amp: 0.94, delay: '-0.14s', dur: '0.88s' },
+  { amp: 1.0, delay: '-0.42s', dur: '1.05s' },
+  { amp: 0.88, delay: '-0.68s', dur: '0.92s' },
+  { amp: 0.62, delay: '-0.31s', dur: '1.24s' },
+  { amp: 0.76, delay: '-0.49s', dur: '1.02s' },
+  { amp: 0.44, delay: '-0.18s', dur: '1.15s' },
+];
 
 function MusicalWaitingScene({
   isPlaying,
   colors,
   mode,
   nextCueInSec,
-  time,
 }: {
   isPlaying: boolean;
   colors: ResolvedColors;
   mode: 'waiting' | 'instrumental' | 'loading';
   nextCueInSec: number | null;
-  time: number;
 }) {
   const imminent = nextCueInSec !== null && nextCueInSec <= 2.6;
   const label =
@@ -1229,27 +1225,21 @@ function MusicalWaitingScene({
       </div>
 
       <div className="verci-wait-bars" aria-hidden="true">
-        {WAVE_BARS.map((amp, i) => {
-          const phase = i * 0.72;
-          const liveHeight = isPlaying
-            ? 0.28 +
-              amp *
-                (0.42 +
-                  0.3 * Math.sin(time * (imminent ? 6.4 : 4.2) + phase) +
-                  0.14 * Math.cos(time * 2.5 - phase * 1.4))
-            : 0.22 + amp * 0.22;
-          return (
-            <span
-              key={i}
-              className="verci-wait-bar"
-              style={{
-                transform: `scaleY(${Math.max(0.18, Math.min(1.18, liveHeight)).toFixed(3)})`,
+        {WAVE_BARS.map((bar, i) => (
+          <span
+            key={i}
+            className="verci-wait-bar"
+            style={
+              {
+                '--bar-amp': String(bar.amp),
+                animationDelay: bar.delay,
+                animationDuration: imminent ? '0.68s' : bar.dur,
                 background: `linear-gradient(180deg, ${colors.text} 0%, ${colors.highlight} 100%)`,
                 boxShadow: isPlaying ? `0 0 18px ${colors.highlight}66` : 'none',
-              }}
-            />
-          );
-        })}
+              } as CSSProperties
+            }
+          />
+        ))}
       </div>
 
       <div className="verci-wait-caption">
@@ -1286,14 +1276,25 @@ export function VerciLyricsOverlay({
   syncOffset,
   getPlaybackTime,
 }: VerciLyricsOverlayProps) {
-  // Drift-free 60 FPS playback clock synchronized directly to YouTube player ticks
+  const timedLines = useMemo(() => {
+    if (!lyrics?.syncedLyrics) return [];
+    return buildTimedLines(parseLrc(lyrics.syncedLyrics), duration || track.duration);
+  }, [lyrics?.syncedLyrics, duration, track.duration]);
+
+  // Drift-free 60 FPS playback clock that ONLY commits React state when visible lyric state changes
+  // (avoids 60 FPS React re-renders fighting the WebGL motion artwork video compositor)
   const anchorRef = useRef({ rawTime: currentTime, atMs: performance.now() });
   const getPlaybackTimeRef = useRef(getPlaybackTime);
   getPlaybackTimeRef.current = getPlaybackTime;
-  const [smoothTime, setSmoothTime] = useState(currentTime);
-  const [animClock, setAnimClock] = useState(0);
+  const needsContinuousProgress =
+    style === 'codestyle' ||
+    style === 'codestyle_visual' ||
+    style === 'branches' ||
+    style === 'web';
 
-  // Snap immediately on track switches, paused state, or explicit seeks
+  const [renderTime, setRenderTime] = useState(currentTime);
+  const lastCommitSigRef = useRef('');
+
   const lastTrackIdRef = useRef(track.id);
   useEffect(() => {
     const trackChanged = lastTrackIdRef.current !== track.id;
@@ -1301,49 +1302,54 @@ export function VerciLyricsOverlay({
     const delta = Math.abs(currentTime - anchorRef.current.rawTime);
     if (trackChanged || !isPlaying || delta > 0.65) {
       anchorRef.current = { rawTime: currentTime, atMs: performance.now() };
-      setSmoothTime(currentTime);
+      lastCommitSigRef.current = '';
+      setRenderTime(currentTime);
     }
   }, [currentTime, isPlaying, track.id]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !isPlaying) return;
     let rafId = 0;
-    const startMs = performance.now();
 
     const tick = (nowMs: number) => {
       rafId = window.requestAnimationFrame(tick);
-      setAnimClock((nowMs - startMs) / 1000);
 
       const live = getPlaybackTimeRef.current?.();
       if (typeof live === 'number' && Number.isFinite(live)) {
         const diff = live - anchorRef.current.rawTime;
-        // Re-anchor whenever YouTube's internal clock advances or seeks backward
         if (Math.abs(diff) > 0.004) {
           anchorRef.current = { rawTime: live, atMs: nowMs };
         }
       }
 
-      if (isPlaying) {
-        // Interpolate smoothly between YouTube's ~200ms steps without overshooting on stalls
-        const elapsed = Math.min(0.28, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
-        setSmoothTime(anchorRef.current.rawTime + elapsed);
+      const elapsed = Math.min(0.28, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
+      const nowSec = anchorRef.current.rawTime + elapsed;
+
+      let sig: string;
+      if (timedLines.length === 0) {
+        sig = `plain:${Math.floor(nowSec)}`;
       } else {
-        setSmoothTime(anchorRef.current.rawTime);
+        const st = getActiveLyricState(timedLines, nowSec, syncOffset + VISUAL_ATTACK_LEAD_SEC);
+        const cueCeil = st.nextCueInSec !== null ? Math.ceil(st.nextCueInSec) : -1;
+        const progBucket = needsContinuousProgress
+          ? Math.floor(st.wordProgress * 12) + Math.floor(st.lineProgress * 20) * 100
+          : 0;
+        sig = `${st.lineIndex}:${st.wordIndex}:${st.waitingForLyrics ? 1 : 0}:${cueCeil}:${progBucket}`;
+      }
+
+      if (sig !== lastCommitSigRef.current) {
+        lastCommitSigRef.current = sig;
+        setRenderTime(nowSec);
       }
     };
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [visible, isPlaying]);
-
-  const timedLines = useMemo(() => {
-    if (!lyrics?.syncedLyrics) return [];
-    return buildTimedLines(parseLrc(lyrics.syncedLyrics), duration || track.duration);
-  }, [lyrics?.syncedLyrics, duration, track.duration]);
+  }, [visible, isPlaying, timedLines, syncOffset, needsContinuousProgress]);
 
   const lyricState = useMemo(
-    () => getActiveLyricState(timedLines, smoothTime, syncOffset + VISUAL_ATTACK_LEAD_SEC),
-    [timedLines, smoothTime, syncOffset]
+    () => getActiveLyricState(timedLines, renderTime, syncOffset + VISUAL_ATTACK_LEAD_SEC),
+    [timedLines, renderTime, syncOffset]
   );
 
   const colors = useMemo(
@@ -1381,7 +1387,6 @@ export function VerciLyricsOverlay({
           colors={colors}
           mode="loading"
           nextCueInSec={null}
-          time={animClock}
         />
       );
     }
@@ -1393,7 +1398,6 @@ export function VerciLyricsOverlay({
           colors={colors}
           mode="instrumental"
           nextCueInSec={null}
-          time={animClock}
         />
       );
     }
@@ -1403,7 +1407,7 @@ export function VerciLyricsOverlay({
         const effDur = Math.max(30, duration || track.duration || 180);
         const estIdx = Math.min(
           plainLines.length - 1,
-          Math.floor((smoothTime / effDur) * plainLines.length)
+          Math.floor((renderTime / effDur) * plainLines.length)
         );
         return (
           <div className="verci-plain-overlay">
@@ -1419,7 +1423,6 @@ export function VerciLyricsOverlay({
           colors={colors}
           mode="instrumental"
           nextCueInSec={null}
-          time={animClock}
         />
       );
     }
@@ -1432,14 +1435,13 @@ export function VerciLyricsOverlay({
           colors={colors}
           mode="waiting"
           nextCueInSec={lyricState.nextCueInSec}
-          time={animClock}
         />
       );
     }
 
     switch (style) {
       case 'ship':
-        return <ShipScene state={lyricState} colors={colors} time={animClock} />;
+        return <ShipScene state={lyricState} colors={colors} />;
       case 'fisheye':
         return <FisheyeScene state={lyricState} colors={colors} withIcons={false} />;
       case 'visual':

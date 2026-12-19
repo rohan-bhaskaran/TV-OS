@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines,
   Columns2,
   Lightbulb,
   ListMusic,
@@ -14,6 +13,7 @@ import {
   Rows3,
   SkipBack,
   SkipForward,
+  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -41,7 +41,7 @@ import { VerticalVolumePill } from './components/glass/VerticalVolumePill';
 import { YouTubePlayer, type PlayerHandle } from './player/YouTubePlayer';
 import { FALLBACK_PALETTE, extractPaletteFromImageUrl, rgbToHex } from './rim/dominantColors';
 import { chooseSmartRimStyle } from './rim/smartRimStyle';
-import { chooseSmartLyricsStyle } from './lyrics/verciCatalog';
+import { chooseSmartLyricsStyle, VERCI_STYLES, VERCI_STYLE_LABELS } from './lyrics/verciCatalog';
 import { BeatDetector } from './audio/beatDetector';
 
 const SETTINGS_KEY = 'lumn-ytmusic-settings-v4';
@@ -84,9 +84,11 @@ const DEMO_TRACKS: Track[] = [
     id: 'F2OGz6KtnIk',
     title: 'FA FA FA',
     artist: 'Sai Abhyankkar',
-    album: 'O.M: Operation Mole',
+    album: 'FA FA FA (From "O.M: Operation Mole") - Single',
     duration: 176,
-    artworkUrl: 'https://i.ytimg.com/vi/F2OGz6KtnIk/hqdefault.jpg',
+    artworkUrl:
+      'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/f0/d3/90/f0d390bf-d444-902c-90c0-2d4c3c8aa391/1200220458684.jpg/1000x1000bb.jpg',
+    preferArtwork: true,
   },
 ];
 
@@ -149,6 +151,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const [styleToast, setStyleToast] = useState<string | null>(null);
+  const styleToastTimerRef = useRef<number | null>(null);
 
   const beatDetector = useMemo(() => new BeatDetector(), []);
   const [audioSyncActive, setAudioSyncActive] = useState(false);
@@ -226,7 +230,9 @@ export function App() {
     };
   }, [currentTrack.id, currentTrack.title, currentTrack.artist, currentTrack.album]);
 
-  const bestArtworkSource = catalogArt?.artworkUrl || currentTrack.artworkUrl;
+  const bestArtworkSource = currentTrack.preferArtwork
+    ? currentTrack.artworkUrl
+    : catalogArt?.artworkUrl || currentTrack.artworkUrl;
   const proxiedArtwork = `/api/artwork?url=${encodeURIComponent(bestArtworkSource)}`;
   const effectiveAlbum =
     currentTrack.album &&
@@ -468,6 +474,35 @@ export function App() {
   const effectiveLyricsFont = manualLyricsFont ?? smartLyrics.font;
   const getPlaybackTime = useCallback(() => playerRef.current?.getTime() ?? null, []);
 
+  const cycleLyricsStyle = useCallback(() => {
+    const order = VERCI_STYLES.map((s) => s.id);
+    let nextManual: LyricsStyle | null;
+    if (manualLyricsStyle === null) {
+      const smartIdx = order.indexOf(smartLyrics.style);
+      nextManual = order[(smartIdx + 1) % order.length];
+    } else {
+      const curIdx = order.indexOf(manualLyricsStyle);
+      const nextIdx = (curIdx + 1) % order.length;
+      nextManual = order[nextIdx] === smartLyrics.style ? null : order[nextIdx];
+    }
+    setManualLyricsStyle(nextManual);
+    if (!albumExpanded) setAlbumExpanded(true);
+    if (!settings.lyricsEnabled) updateSettings({ lyricsEnabled: true });
+
+    const label = nextManual
+      ? VERCI_STYLE_LABELS[nextManual]
+      : `Auto · ${VERCI_STYLE_LABELS[smartLyrics.style]}`;
+    setStyleToast(label);
+    if (styleToastTimerRef.current !== null) window.clearTimeout(styleToastTimerRef.current);
+    styleToastTimerRef.current = window.setTimeout(() => setStyleToast(null), 1700);
+  }, [manualLyricsStyle, smartLyrics.style, albumExpanded, settings.lyricsEnabled, updateSettings]);
+
+  useEffect(() => {
+    return () => {
+      if (styleToastTimerRef.current !== null) window.clearTimeout(styleToastTimerRef.current);
+    };
+  }, []);
+
   const effectiveRimSettings: LumnSettings = useMemo(
     () => ({
       ...settings,
@@ -566,6 +601,13 @@ export function App() {
           <button type="button" onClick={() => setAuthBanner(null)}>
             Dismiss
           </button>
+        </div>
+      )}
+
+      {styleToast && (
+        <div className="style-cycle-toast liquid-glass-pill" role="status" aria-live="polite">
+          <Sparkles size={13} />
+          <span>{styleToast}</span>
         </div>
       )}
 
@@ -828,18 +870,12 @@ export function App() {
           <GlassCircleButton
             size="sm"
             variant="glass"
-            active={audioSyncActive}
-            onClick={handleToggleAudioSync}
-            title={
-              audioSyncActive
-                ? bpm
-                  ? `Beat Sync (${bpm} BPM)`
-                  : 'Beat Sync On'
-                : 'Toggle Live Beat Sync'
-            }
-            aria-label="Toggle live beat sync"
+            active={Boolean(manualLyricsStyle)}
+            onClick={cycleLyricsStyle}
+            title={`Switch Lyrics Style (${manualLyricsStyle ? VERCI_STYLE_LABELS[manualLyricsStyle] : `Auto: ${VERCI_STYLE_LABELS[smartLyrics.style]}`})`}
+            aria-label="Change lyrics style"
           >
-            <AudioLines size={18} />
+            <Sparkles size={18} />
           </GlassCircleButton>
 
           <GlassCircleButton

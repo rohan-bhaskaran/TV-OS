@@ -284,24 +284,24 @@ export function MacSettingsPopover({
                   onChange={(e) => onSelectLyricsStyle(e.target.value as LyricsStyle | 'auto')}
                 >
                   <option value="auto">Auto ({smartLyricsLabel})</option>
-                  <optgroup label="Kinetic type · Mac & Windows">
+                  <optgroup label="Kinetic Type">
                     {kineticStyles.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.label}
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="Motion scenes · Mac & Windows">
+                  <optgroup label="Motion Scenes">
                     {motionStyles.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.label}
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="Native Design · iPhone screens">
+                  <optgroup label="iOS Screens">
                     {nativeStyles.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.macOnly ? `${s.label} (Mac)` : s.label}
+                        {s.label}
                       </option>
                     ))}
                   </optgroup>

@@ -23,7 +23,7 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   // Family 1: Kinetic type (Mac & Windows)
   {
     id: 'ship',
-    label: 'Ship',
+    label: 'Drift 3D',
     family: 'kinetic',
     familyLabel: 'Kinetic type',
     macOnly: false,
@@ -33,7 +33,7 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'fisheye',
-    label: 'Fisheye',
+    label: 'Lens Pop',
     family: 'kinetic',
     familyLabel: 'Kinetic type',
     macOnly: false,
@@ -43,7 +43,7 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'visual',
-    label: 'Visual',
+    label: 'Iconic',
     family: 'kinetic',
     familyLabel: 'Kinetic type',
     macOnly: false,
@@ -53,19 +53,19 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'fisheye_visual',
-    label: 'Fisheye Visual',
+    label: 'Lens Iconic',
     family: 'kinetic',
     familyLabel: 'Kinetic type',
     macOnly: false,
     usesNativeColors: false,
-    blurb: 'Fisheye, with icons beside the words that have one.',
+    blurb: 'Lens Pop, with icons beside the words that have one.',
     palette: ['#280D2C', '#732145', '#CF504B', '#EDB37C'],
   },
 
   // Family 2: Motion scenes (Mac & Windows)
   {
     id: 'codestyle',
-    label: 'Codestyle',
+    label: 'Terminal',
     family: 'motion',
     familyLabel: 'Motion scenes',
     macOnly: false,
@@ -75,27 +75,27 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'codestyle_visual',
-    label: 'Codestyle Visual',
+    label: 'Terminal Icons',
     family: 'motion',
     familyLabel: 'Motion scenes',
     macOnly: false,
     usesNativeColors: false,
-    blurb: 'Codestyle, with icons beside the words that have one.',
+    blurb: 'Terminal code layout with icons beside matching words.',
     palette: ['#0D0E19', '#211A42', '#472C7C', '#B84166'],
   },
   {
     id: 'branches',
-    label: 'Branches',
+    label: 'Bloom',
     family: 'motion',
     familyLabel: 'Motion scenes',
     macOnly: false,
     usesNativeColors: false,
-    blurb: 'A line draws itself, and each word lights a node on it.',
+    blurb: 'A branch draws itself, and each word lights a node on it.',
     palette: ['#03130E', '#0A382A', '#126646', '#74C883'],
   },
   {
     id: 'web',
-    label: 'Web',
+    label: 'Silk Web',
     family: 'motion',
     familyLabel: 'Motion scenes',
     macOnly: false,
@@ -105,7 +105,7 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'constellation',
-    label: 'Constellation',
+    label: 'Starlight',
     family: 'motion',
     familyLabel: 'Motion scenes',
     macOnly: false,
@@ -114,12 +114,12 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
     palette: ['#040518', '#0E103B', '#292872', '#8775B9'],
   },
 
-  // Family 3: Native Design — iPhone screens (Mac has all 4, Windows has Messages)
+  // Family 3: iOS Screens (Mac has all 4, Windows has iMessage)
   {
     id: 'native_messages',
-    label: 'Native Design',
+    label: 'iMessage',
     family: 'native',
-    familyLabel: 'Native Design',
+    familyLabel: 'iOS Screens',
     macOnly: false,
     usesNativeColors: true,
     blurb: 'The song as a Messages thread, a bubble for every line.',
@@ -127,9 +127,9 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'native_money',
-    label: 'Native Design Money',
+    label: 'Apple Cash',
     family: 'native',
-    familyLabel: 'Native Design',
+    familyLabel: 'iOS Screens',
     macOnly: true,
     usesNativeColors: true,
     blurb: 'The song as a run of payments, one for every line.',
@@ -137,9 +137,9 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'native_map',
-    label: 'Native Design Map',
+    label: 'City Walk',
     family: 'native',
-    familyLabel: 'Native Design',
+    familyLabel: 'iOS Screens',
     macOnly: true,
     usesNativeColors: true,
     blurb: 'A walk across San Francisco, with a pin for every line.',
@@ -147,9 +147,9 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   },
   {
     id: 'native_notifications',
-    label: 'Native Design Notifications',
+    label: 'Lock Screen',
     family: 'native',
-    familyLabel: 'Native Design',
+    familyLabel: 'iOS Screens',
     macOnly: true,
     usesNativeColors: true,
     blurb: 'Lines arrive as lock-screen notifications, stacks and widgets.',

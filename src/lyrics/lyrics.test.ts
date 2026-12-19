@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimedLines, getActiveLyricState, parseLrc } from './lrcParser';
+import { buildTimedLines, extractYouTubeVideoId, getActiveLyricState, parseLrc } from './lrcParser';
 import {
   LYRICS_FONTS,
   VERCI_STYLES,
@@ -41,6 +41,18 @@ describe('Verci catalog completeness (Mac 13 / Windows 10)', () => {
       'native_notifications',
     ]);
     expect(LYRICS_FONTS).toHaveLength(7);
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Drift 3D');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Starlight');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('iMessage');
+  });
+
+  it('extracts video IDs from pasted YouTube Music share strings and live links', () => {
+    expect(
+      extractYouTubeVideoId('Listen to FA FA FA https://music.youtube.com/watch?v=F2OGz6KtnIk&si=xyz')
+    ).toBe('F2OGz6KtnIk');
+    expect(extractYouTubeVideoId('https://www.youtube.com/live/F2OGz6KtnIk?feature=share')).toBe(
+      'F2OGz6KtnIk'
+    );
   });
 });
 

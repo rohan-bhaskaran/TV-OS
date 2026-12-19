@@ -44,13 +44,49 @@ const isOAuthConfigured = (): boolean =>
 const sessionStore = new EncryptedSessionStore(DATA_DIR, process.env.TOKEN_ENCRYPTION_KEY);
 
 // Short-lived pending PKCE challenges (10-minute TTL, single-use)
-const pendingAuth = new Map<string, { verifier: string; createdAt: number }>();
+const pendingAuth = new Map<string, { verifier: string; returnOrigin: string; createdAt: number }>();
+// Single-use 60-second loopback session handoff tokens (bridges 127.0.0.1 callback -> localhost app origin)
+const pendingHandoff = new Map<string, { sessionId: string; createdAt: number }>();
 
 function cleanupPendingAuth(): void {
   const cutoff = Date.now() - 10 * 60 * 1000;
   for (const [k, v] of pendingAuth.entries()) {
     if (v.createdAt < cutoff) pendingAuth.delete(k);
   }
+  const handoffCutoff = Date.now() - 60 * 1000;
+  for (const [k, v] of pendingHandoff.entries()) {
+    if (v.createdAt < handoffCutoff) pendingHandoff.delete(k);
+  }
+}
+
+function isLoopbackOrigin(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return (
+      u.protocol === 'http:' &&
+      (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveReturnOrigin(req: Request): string {
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+  if (referer) {
+    try {
+      const origin = new URL(referer).origin;
+      if (isLoopbackOrigin(origin)) return origin;
+    } catch {
+      // Fall through
+    }
+  }
+  const host = typeof req.headers.host === 'string' ? req.headers.host : '';
+  if (host) {
+    const candidate = `http://${host}`;
+    if (isLoopbackOrigin(candidate)) return candidate;
+  }
+  return APP_ORIGIN;
 }
 
 async function getValidSession(req: Request): Promise<UserSession | null> {
@@ -130,7 +166,7 @@ app.get('/api/auth/status', async (req: Request, res: Response) => {
   });
 });
 
-app.get('/api/auth/login', (_req: Request, res: Response) => {
+app.get('/api/auth/login', (req: Request, res: Response) => {
   if (!isOAuthConfigured()) {
     res.status(503).json({
       error: 'oauth_not_configured',
@@ -143,7 +179,8 @@ app.get('/api/auth/login', (_req: Request, res: Response) => {
   const state = generateState();
   const verifier = generateCodeVerifier();
   const challenge = deriveCodeChallenge(verifier);
-  pendingAuth.set(state, { verifier, createdAt: Date.now() });
+  const returnOrigin = resolveReturnOrigin(req);
+  pendingAuth.set(state, { verifier, returnOrigin, createdAt: Date.now() });
 
   const url = buildAuthorizationUrl(oauthConfig, state, challenge);
   res.redirect(url);
@@ -154,11 +191,6 @@ app.get('/api/auth/callback', async (req: Request, res: Response) => {
   const state = typeof req.query.state === 'string' ? req.query.state : '';
   const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
 
-  if (oauthError) {
-    res.redirect(`${APP_ORIGIN}/?auth_error=${encodeURIComponent(oauthError)}`);
-    return;
-  }
-
   // Constant-time lookup of state against pending entries
   let matchedKey: string | null = null;
   for (const key of pendingAuth.keys()) {
@@ -168,8 +200,16 @@ app.get('/api/auth/callback', async (req: Request, res: Response) => {
     }
   }
 
+  const returnOrigin = matchedKey ? pendingAuth.get(matchedKey)!.returnOrigin : APP_ORIGIN;
+
+  if (oauthError) {
+    if (matchedKey) pendingAuth.delete(matchedKey);
+    res.redirect(`${returnOrigin}/?auth_error=${encodeURIComponent(oauthError)}`);
+    return;
+  }
+
   if (!code || !matchedKey) {
-    res.redirect(`${APP_ORIGIN}/?auth_error=invalid_state`);
+    res.redirect(`${returnOrigin}/?auth_error=invalid_state`);
     return;
   }
 
@@ -177,7 +217,7 @@ app.get('/api/auth/callback', async (req: Request, res: Response) => {
   pendingAuth.delete(matchedKey);
 
   if (Date.now() - entry.createdAt > 10 * 60 * 1000) {
-    res.redirect(`${APP_ORIGIN}/?auth_error=state_expired`);
+    res.redirect(`${returnOrigin}/?auth_error=state_expired`);
     return;
   }
 
@@ -186,30 +226,61 @@ app.get('/api/auth/callback', async (req: Request, res: Response) => {
     const user = await fetchUserProfile(tokens.accessToken);
     const session = sessionStore.create(tokens, user);
 
+    const callbackHost = (req.headers.host || '').split(':')[0].toLowerCase();
+    const returnHost = new URL(returnOrigin).hostname.toLowerCase();
+
+    if (callbackHost && returnHost && callbackHost !== returnHost) {
+      // Cross-loopback handoff (e.g. 127.0.0.1 callback -> localhost:5173 app) so cookie binds to the app's exact host
+      const handoffToken = generateState();
+      pendingHandoff.set(handoffToken, { sessionId: session.id, createdAt: Date.now() });
+      res.redirect(`${returnOrigin}/api/auth/finish?token=${encodeURIComponent(handoffToken)}`);
+      return;
+    }
+
     res.cookie(SESSION_COOKIE, session.id, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: false, // loopback 127.0.0.1 over HTTP per RFC 8252
+      secure: false, // loopback over HTTP per RFC 8252
       path: '/',
       maxAge: 30 * 24 * 60 * 60 * 1000,
     });
-    res.redirect(`${APP_ORIGIN}/?auth=ok`);
+    res.redirect(`${returnOrigin}/?auth=ok`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'token_exchange_failed';
-    res.redirect(`${APP_ORIGIN}/?auth_error=${encodeURIComponent(msg)}`);
+    res.redirect(`${returnOrigin}/?auth_error=${encodeURIComponent(msg)}`);
   }
+});
+
+app.get('/api/auth/finish', (req: Request, res: Response) => {
+  cleanupPendingAuth();
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  let matchedKey: string | null = null;
+  for (const key of pendingHandoff.keys()) {
+    if (timingSafeEqualStr(key, token)) {
+      matchedKey = key;
+      break;
+    }
+  }
+  if (!matchedKey) {
+    res.redirect('/?auth_error=handoff_expired');
+    return;
+  }
+  const entry = pendingHandoff.get(matchedKey)!;
+  pendingHandoff.delete(matchedKey);
+
+  res.cookie(SESSION_COOKIE, entry.sessionId, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: false,
+    path: '/',
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+  });
+  res.redirect('/?auth=ok');
 });
 
 app.post('/api/auth/logout', async (req: Request, res: Response) => {
   const origin = req.headers.origin;
-  const allowedOrigins = new Set([
-    APP_ORIGIN,
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    `http://localhost:${PORT}`,
-    `http://127.0.0.1:${PORT}`,
-  ]);
-  if (origin && !allowedOrigins.has(origin)) {
+  if (origin && !isLoopbackOrigin(origin) && origin !== APP_ORIGIN) {
     res.status(403).json({ error: 'forbidden_origin' });
     return;
   }
@@ -445,13 +516,30 @@ app.get('/api/ytmusic/oembed', async (req: Request, res: Response) => {
       author_name: string;
       thumbnail_url: string;
     };
+
+    // Best-effort duration lookup from watch page so LRCLIB syncs accurately on pasted links
+    let duration = 0;
+    try {
+      const watchRes = await fetch(watchUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (watchRes.ok) {
+        const html = await watchRes.text();
+        const lenMatch = /"lengthSeconds":"(\d+)"/.exec(html);
+        if (lenMatch) duration = Number(lenMatch[1]) || 0;
+      }
+    } catch {
+      // Keep duration 0 if watch lookup times out
+    }
+
     res.json({
       track: {
         id: videoId,
         title: data.title,
         artist: cleanArtistName(data.author_name),
         album: 'YouTube Music',
-        duration: 0,
+        duration,
         artworkUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       },
     });

@@ -188,10 +188,10 @@ export class MirroredArtRenderer {
     this.uploadRaw(gl, this.texMapA, mapSize, mapSize, createFlowFieldBytes(mapSize, 0.13, 0.41));
     this.uploadRaw(gl, this.texMapB, mapSize, mapSize, createFlowFieldBytes(mapSize, 0.67, 0.29));
 
-    // Offscreen 3-tile horizontally mirrored blurred strip (384 x 128)
+    // Offscreen 3-tile horizontally mirrored blurred strip (192 x 64 for fast GPU-safe video updates)
     this.softCanvas = document.createElement('canvas');
-    this.softCanvas.width = 384;
-    this.softCanvas.height = 128;
+    this.softCanvas.width = 192;
+    this.softCanvas.height = 64;
     this.softCtx = this.softCanvas.getContext('2d');
   }
 
@@ -267,10 +267,10 @@ export class MirroredArtRenderer {
 
     if (rebuildSoft && this.softCtx) {
       const ctx = this.softCtx;
-      const tile = 128;
+      const tile = 64;
       ctx.save();
       ctx.clearRect(0, 0, tile * 3, tile);
-      ctx.filter = 'blur(18px) saturate(1.28)';
+      ctx.filter = 'blur(9px) saturate(1.24)';
       // Left mirrored tile
       ctx.save();
       ctx.translate(tile, 0);

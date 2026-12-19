@@ -95,6 +95,7 @@ export interface Track {
   album: string;
   duration: number; // seconds (0 if unknown until loaded)
   artworkUrl: string;
+  preferArtwork?: boolean;
 }
 
 export interface CatalogArtwork {
