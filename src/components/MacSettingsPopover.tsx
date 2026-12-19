@@ -107,11 +107,11 @@ export function MacSettingsPopover({
       ref={popoverRef}
       className="mac-popover liquid-glass"
       role="dialog"
-      aria-label="Lumn Settings"
+      aria-label="TV-OS Settings"
     >
       <div className="mac-popover-header">
-        <span className="mac-popover-title">Lumn</span>
-        <span className="mac-version-tag">Mac UI · YTM</span>
+        <span className="mac-popover-title">TV-OS</span>
+        <span className="mac-version-tag">Ambient · YTM</span>
       </div>
 
       <div className="mac-popover-body">

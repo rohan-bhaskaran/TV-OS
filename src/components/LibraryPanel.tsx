@@ -115,7 +115,22 @@ export function LibraryPanel({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sheetRef = useRef<HTMLElement | null>(null);
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
+
+  // Dismiss sheet when clicking outside (matching Settings popover behavior)
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-library-trigger="true"]')) return;
+      if (sheetRef.current && !sheetRef.current.contains(target)) {
+        onClose();
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [open, onClose]);
 
   // Close autocomplete popover on outside click
   useEffect(() => {
@@ -394,7 +409,7 @@ export function LibraryPanel({
   };
 
   return (
-    <aside className="ytm-sheet liquid-glass" aria-label="YouTube Music">
+    <aside ref={sheetRef} className="ytm-sheet liquid-glass" aria-label="YouTube Music">
       {/* Top Brand + Account Header */}
       <div className="ytm-header">
         <div className="ytm-brand">

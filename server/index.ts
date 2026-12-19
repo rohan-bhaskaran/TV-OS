@@ -752,5 +752,5 @@ if (fs.existsSync(distDir)) {
 
 // Bind strictly to 127.0.0.1 loopback
 app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Lumn BFF listening on http://127.0.0.1:${PORT} (OAuth configured: ${isOAuthConfigured()})`);
+  console.log(`TV-OS BFF listening on http://127.0.0.1:${PORT} (OAuth configured: ${isOAuthConfigured()})`);
 });

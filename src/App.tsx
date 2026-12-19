@@ -3,9 +3,8 @@ import {
   Columns2,
   Lightbulb,
   ListMusic,
-  Maximize2,
   MessageSquareQuote,
-  Minimize2,
+  Orbit,
   Pause,
   Play,
   RotateCcw,
@@ -41,9 +40,11 @@ import { GlassHoverSlider } from './components/glass/GlassHoverSlider';
 import { VerticalVolumePill } from './components/glass/VerticalVolumePill';
 import { YouTubePlayer, type PlayerHandle } from './player/YouTubePlayer';
 import { FALLBACK_PALETTE, extractPaletteFromImageUrl, rgbToHex } from './rim/dominantColors';
-import { chooseSmartRimStyle } from './rim/smartRimStyle';
+import { chooseSmartRimStyle, RIM_STYLE_LABELS } from './rim/smartRimStyle';
 import { chooseSmartLyricsStyle, VERCI_STYLES, VERCI_STYLE_LABELS } from './lyrics/verciCatalog';
 import { BeatDetector } from './audio/beatDetector';
+
+const RIM_STYLE_ORDER: RimStyle[] = ['ambient', 'orbit', 'dual_orbit', 'pulse', 'sides', 'wave'];
 
 const SETTINGS_KEY = 'lumn-ytmusic-settings-v4';
 const HISTORY_KEY = 'lumn-ytmusic-history-v1';
@@ -562,63 +563,6 @@ export function App() {
     setAuth((prev) => ({ ...prev, authenticated: false, user: null }));
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
-        return;
-      }
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlay();
-      } else if (e.code === 'ArrowLeft') {
-        scrubBy(-15);
-      } else if (e.code === 'ArrowRight') {
-        scrubBy(15);
-      } else if (e.key === 'l' || e.key === 'L') {
-        if (!albumExpanded) {
-          setAlbumExpanded(true);
-          updateSettings({ lyricsEnabled: true });
-        } else {
-          updateSettings({ lyricsEnabled: !settings.lyricsEnabled });
-        }
-        setVolumeOpen(false);
-      } else if (e.key === 's' || e.key === 'S') {
-        setSettingsOpen((v) => !v);
-        setVolumeOpen(false);
-      } else if (e.key === 'm' || e.key === 'M') {
-        setLibraryOpen((v) => !v);
-      } else if (e.key === 'o' || e.key === 'O') {
-        toggleOrientation();
-      } else if (e.key === 'e' || e.key === 'E') {
-        setAlbumExpanded((v) => !v);
-      } else if (e.key === 'f' || e.key === 'F') {
-        void toggleFullscreen();
-      } else if (e.key === 'Escape') {
-        if (volumeOpen) setVolumeOpen(false);
-        else if (settingsOpen) setSettingsOpen(false);
-        else if (libraryOpen) setLibraryOpen(false);
-        else if (albumExpanded) setAlbumExpanded(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    togglePlay,
-    scrubBy,
-    toggleFullscreen,
-    toggleOrientation,
-    updateSettings,
-    settings.lyricsEnabled,
-    settingsOpen,
-    libraryOpen,
-    albumExpanded,
-    volumeOpen,
-  ]);
-
   const hotHex = settings.ambientOverride ? settings.ambientColor : rgbToHex(palette.hot);
   const deepHex =
     settings.gradientMode === 'one'
@@ -673,6 +617,25 @@ export function App() {
   const effectiveLyricsFont = manualLyricsFont ?? smartLyrics.font;
   const getPlaybackTime = useCallback(() => playerRef.current?.getTime() ?? null, []);
 
+  const cycleRimStyle = useCallback(() => {
+    let nextManual: RimStyle | null;
+    if (manualRimStyle === null) {
+      const smartIdx = RIM_STYLE_ORDER.indexOf(smartRim.style);
+      nextManual = RIM_STYLE_ORDER[(smartIdx + 1) % RIM_STYLE_ORDER.length];
+    } else {
+      const curIdx = RIM_STYLE_ORDER.indexOf(manualRimStyle);
+      const nextIdx = (curIdx + 1) % RIM_STYLE_ORDER.length;
+      nextManual = RIM_STYLE_ORDER[nextIdx] === smartRim.style ? null : RIM_STYLE_ORDER[nextIdx];
+    }
+    setManualRimStyle(nextManual);
+    if (!settings.rimEnabled) updateSettings({ rimEnabled: true });
+
+    const label = nextManual
+      ? `Rim · ${RIM_STYLE_LABELS[nextManual]}`
+      : `Rim · Auto (${RIM_STYLE_LABELS[smartRim.style]})`;
+    showNotice(label);
+  }, [manualRimStyle, smartRim.style, settings.rimEnabled, updateSettings, showNotice]);
+
   const cycleLyricsStyle = useCallback(() => {
     const order = VERCI_STYLES.map((s) => s.id);
     let nextManual: LyricsStyle | null;
@@ -689,12 +652,73 @@ export function App() {
     if (!settings.lyricsEnabled) updateSettings({ lyricsEnabled: true });
 
     const label = nextManual
-      ? VERCI_STYLE_LABELS[nextManual]
-      : `Auto · ${VERCI_STYLE_LABELS[smartLyrics.style]}`;
-    setStyleToast(label);
-    if (styleToastTimerRef.current !== null) window.clearTimeout(styleToastTimerRef.current);
-    styleToastTimerRef.current = window.setTimeout(() => setStyleToast(null), 1700);
-  }, [manualLyricsStyle, smartLyrics.style, albumExpanded, settings.lyricsEnabled, updateSettings]);
+      ? `Lyrics · ${VERCI_STYLE_LABELS[nextManual]}`
+      : `Lyrics · Auto (${VERCI_STYLE_LABELS[smartLyrics.style]})`;
+    showNotice(label);
+  }, [manualLyricsStyle, smartLyrics.style, albumExpanded, settings.lyricsEnabled, updateSettings, showNotice]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowLeft') {
+        scrubBy(-15);
+      } else if (e.code === 'ArrowRight') {
+        scrubBy(15);
+      } else if (e.key === 'l' || e.key === 'L') {
+        if (!albumExpanded) {
+          setAlbumExpanded(true);
+          updateSettings({ lyricsEnabled: true });
+        } else {
+          updateSettings({ lyricsEnabled: !settings.lyricsEnabled });
+        }
+        setVolumeOpen(false);
+      } else if (e.key === 's' || e.key === 'S') {
+        setSettingsOpen((v) => !v);
+        setVolumeOpen(false);
+      } else if (e.key === 'm' || e.key === 'M') {
+        setLibraryOpen((v) => !v);
+      } else if (e.key === 'o' || e.key === 'O') {
+        toggleOrientation();
+      } else if (e.key === 'e' || e.key === 'E') {
+        setAlbumExpanded((v) => !v);
+      } else if (e.key === 'r' || e.key === 'R') {
+        cycleRimStyle();
+      } else if (e.key === 'y' || e.key === 'Y') {
+        cycleLyricsStyle();
+      } else if (e.key === 'f' || e.key === 'F') {
+        void toggleFullscreen();
+      } else if (e.key === 'Escape') {
+        if (volumeOpen) setVolumeOpen(false);
+        else if (settingsOpen) setSettingsOpen(false);
+        else if (libraryOpen) setLibraryOpen(false);
+        else if (albumExpanded) setAlbumExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    togglePlay,
+    scrubBy,
+    toggleFullscreen,
+    toggleOrientation,
+    cycleRimStyle,
+    cycleLyricsStyle,
+    updateSettings,
+    settings.lyricsEnabled,
+    settingsOpen,
+    libraryOpen,
+    albumExpanded,
+    volumeOpen,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -897,11 +921,12 @@ export function App() {
             <GlassCircleButton
               size="sm"
               variant="glass"
-              onClick={() => setAlbumExpanded((v) => !v)}
-              title={albumExpanded ? 'Compact Dashboard (E)' : 'Full-Bleed Artwork (E)'}
-              aria-label={albumExpanded ? 'Exit full-bleed artwork' : 'Expand full-bleed artwork'}
+              active={Boolean(manualRimStyle)}
+              onClick={cycleRimStyle}
+              title={`Switch Rim Style (${manualRimStyle ? RIM_STYLE_LABELS[manualRimStyle] : `Auto: ${RIM_STYLE_LABELS[smartRim.style]}`}) (R)`}
+              aria-label="Toggle rim style"
             >
-              {albumExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              <Orbit size={18} />
             </GlassCircleButton>
           </div>
         </aside>
@@ -1049,8 +1074,8 @@ export function App() {
         </div>
       </main>
 
-      {/* Bottom-Center 7-Button Liquid-Glass macOS Dock (button 1 toggles Vertical Lockscreen orientation) */}
-      <nav className="mac-bottom-dock" aria-label="Lumn dock controls">
+      {/* Bottom-Center 7-Button Liquid-Glass TV-OS Dock */}
+      <nav className="mac-bottom-dock" aria-label="TV-OS dock controls">
           <GlassCircleButton
             size="sm"
             variant="glass"
@@ -1104,6 +1129,7 @@ export function App() {
             size="sm"
             variant="glass"
             active={libraryOpen}
+            data-library-trigger="true"
             onClick={() => {
               setLibraryOpen((v) => !v);
               setVolumeOpen(false);
@@ -1160,12 +1186,12 @@ export function App() {
           <GlassCircleButton
             size="sm"
             variant="glass"
-            active={albumExpanded}
-            onClick={() => setAlbumExpanded((v) => !v)}
-            title={albumExpanded ? 'Compact Dashboard (E)' : 'Full-Bleed Artwork (E)'}
-            aria-label={albumExpanded ? 'Exit full-bleed artwork' : 'Expand full-bleed artwork'}
+            active={Boolean(manualRimStyle)}
+            onClick={cycleRimStyle}
+            title={`Switch Rim Style (${manualRimStyle ? RIM_STYLE_LABELS[manualRimStyle] : `Auto: ${RIM_STYLE_LABELS[smartRim.style]}`}) (R)`}
+            aria-label="Toggle rim style"
           >
-            {albumExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            <Orbit size={18} />
           </GlassCircleButton>
         </nav>
 
