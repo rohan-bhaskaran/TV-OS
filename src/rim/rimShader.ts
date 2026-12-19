@@ -97,10 +97,10 @@ vec3 ColorAt(float theta) {
 }
 
 float ThickAt(float theta) {
-  float wob = sin(theta * 3.0 * 2.0 * PI - uTime * 1.4) * 0.5
-            + sin(theta * 6.0 * 2.0 * PI + uTime * 0.9) * 0.35
-            + sin(theta * 9.0 * 2.0 * PI + uTime * 2.1) * 0.25;
-  float thick = (7.0 + 5.0 * wob) * uThickMul + uBloom * 9.0;
+  float wob = sin(theta * 3.0 * 2.0 * PI - uTime * 1.1) * 0.55
+            + sin(theta * 6.0 * 2.0 * PI + uTime * 0.75) * 0.25
+            + sin(theta * 9.0 * 2.0 * PI + uTime * 1.6) * 0.12;
+  float thick = (7.0 + 1.8 * wob) * uThickMul + uBloom * 9.0;
   return max(thick, 2.0);
 }
 
@@ -132,10 +132,10 @@ float BandCoverage(vec2 pos, float reach, float s) {
 
 float BlurredReach(float theta, float s, float perimeter) {
   float k = -2.0 * PI * PI * s * s / (perimeter * perimeter);
-  float wob = sin(theta * 3.0 * 2.0 * PI - uTime * 1.4) * 0.5 * exp(k * 9.0)
-            + sin(theta * 6.0 * 2.0 * PI + uTime * 0.9) * 0.35 * exp(k * 36.0)
-            + sin(theta * 9.0 * 2.0 * PI + uTime * 2.1) * 0.25 * exp(k * 81.0);
-  float thick = max((7.0 + 5.0 * wob) * uThickMul + uBloom * 9.0, 2.0);
+  float wob = sin(theta * 3.0 * 2.0 * PI - uTime * 1.1) * 0.55 * exp(k * 9.0)
+            + sin(theta * 6.0 * 2.0 * PI + uTime * 0.75) * 0.25 * exp(k * 36.0)
+            + sin(theta * 9.0 * 2.0 * PI + uTime * 1.6) * 0.12 * exp(k * 81.0);
+  float thick = max((7.0 + 1.8 * wob) * uThickMul + uBloom * 9.0, 2.0);
   return thick - 1.25;
 }
 
@@ -325,10 +325,10 @@ export function phiCdf(x: number): number {
 export function thickAtReference(theta: number, time: number, thickMul: number, bloom: number): number {
   const twoPi = 2 * Math.PI;
   const wob =
-    Math.sin(theta * 3 * twoPi - time * 1.4) * 0.5 +
-    Math.sin(theta * 6 * twoPi + time * 0.9) * 0.35 +
-    Math.sin(theta * 9 * twoPi + time * 2.1) * 0.25;
-  return Math.max((7.0 + 5.0 * wob) * thickMul + bloom * 9.0, 2.0);
+    Math.sin(theta * 3 * twoPi - time * 1.1) * 0.55 +
+    Math.sin(theta * 6 * twoPi + time * 0.75) * 0.25 +
+    Math.sin(theta * 9 * twoPi + time * 1.6) * 0.12;
+  return Math.max((7.0 + 1.8 * wob) * thickMul + bloom * 9.0, 2.0);
 }
 
 function sstep(e0: number, e1: number, x: number): number {

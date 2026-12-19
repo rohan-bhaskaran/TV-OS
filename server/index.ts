@@ -24,7 +24,7 @@ import {
 } from './motionArtwork.js';
 
 const PORT = Number(process.env.PORT || 4174);
-const APP_ORIGIN = (process.env.APP_ORIGIN || 'http://127.0.0.1:5173').replace(/\/$/, '');
+const APP_ORIGIN = (process.env.APP_ORIGIN || 'http://localhost:5173').replace(/\/$/, '');
 const OAUTH_REDIRECT_URI =
   process.env.OAUTH_REDIRECT_URI || `http://127.0.0.1:${PORT}/api/auth/callback`;
 const SESSION_COOKIE = 'lumn_sid';
@@ -110,6 +110,7 @@ app.use(
   helmet({
     contentSecurityPolicy: false, // YouTube IFrame API loads scripts/iframes from youtube.com
     crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   })
 );
 app.use(cookieParser());
@@ -199,7 +200,14 @@ app.get('/api/auth/callback', async (req: Request, res: Response) => {
 
 app.post('/api/auth/logout', async (req: Request, res: Response) => {
   const origin = req.headers.origin;
-  if (origin && origin !== APP_ORIGIN && origin !== `http://127.0.0.1:${PORT}`) {
+  const allowedOrigins = new Set([
+    APP_ORIGIN,
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    `http://localhost:${PORT}`,
+    `http://127.0.0.1:${PORT}`,
+  ]);
+  if (origin && !allowedOrigins.has(origin)) {
     res.status(403).json({ error: 'forbidden_origin' });
     return;
   }
@@ -522,12 +530,13 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
 app.get('/api/artwork/catalog', async (req: Request, res: Response) => {
   const track = typeof req.query.track === 'string' ? req.query.track.trim() : '';
   const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
+  const album = typeof req.query.album === 'string' ? req.query.album.trim() : '';
   if (!track) {
     res.status(400).json({ error: 'missing_track' });
     return;
   }
   try {
-    const data = await resolveCatalogArtwork(track, artist);
+    const data = await resolveCatalogArtwork(track, artist, album);
     res.json(data);
   } catch {
     res.json({ artworkUrl: null, motionUrl: null, albumName: null, source: 'fallback' });

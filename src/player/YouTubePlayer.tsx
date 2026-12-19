@@ -156,6 +156,10 @@ export function YouTubePlayer({
       });
 
       playerRef.current = player;
+      const iframe = hostRef.current?.querySelector('iframe');
+      if (iframe) {
+        iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      }
 
       pollTimer = window.setInterval(() => {
         if (!readyRef.current || !playerRef.current) return;
@@ -202,20 +206,21 @@ export function YouTubePlayer({
     playerRef.current.setVolume(Math.max(0, Math.min(100, Math.round(volume))));
   }, [volume]);
 
-  // Kept visually off-screen (not display:none so YouTube playback remains allowed by Chrome/Edge)
+  // Kept visually hidden at 200x200 (meets YouTube IFrame minimum player size without display:none)
   return (
     <div
       ref={hostRef}
       aria-hidden="true"
       style={{
         position: 'fixed',
-        width: 1,
-        height: 1,
+        width: 200,
+        height: 200,
         opacity: 0.001,
         pointerEvents: 'none',
         bottom: 0,
         right: 0,
         overflow: 'hidden',
+        zIndex: -1,
       }}
     />
   );

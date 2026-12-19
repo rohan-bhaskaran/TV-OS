@@ -79,7 +79,9 @@ export function scoreCatalogMatch(
   queryTitle: string,
   queryArtist: string,
   candTitle: string,
-  candArtist: string
+  candArtist: string,
+  queryAlbum = '',
+  candAlbum = ''
 ): number {
   const qt = normalizeText(cleanTrackTitle(queryTitle));
   const qa = normalizeText(queryArtist);
@@ -96,6 +98,18 @@ export function scoreCatalogMatch(
   else if (qaTokens.length > 0) {
     const matched = qaTokens.filter((w) => ca.includes(w)).length;
     score += Math.round((matched / qaTokens.length) * 28);
+  }
+
+  const qAlb = normalizeText(queryAlbum);
+  const cAlb = normalizeText(candAlbum);
+  if (
+    qAlb &&
+    qAlb !== 'youtube music' &&
+    qAlb !== 'liked music' &&
+    cAlb &&
+    (cAlb.includes(qAlb) || qAlb.includes(cAlb))
+  ) {
+    score += 24;
   }
   return score;
 }
@@ -228,7 +242,11 @@ async function getAppleDeveloperToken(): Promise<string | null> {
 
 const catalogCache = new Map<string, { value: CatalogArtworkResult; expiresAt: number }>();
 
-async function lookupAppleCatalog(track: string, artist: string): Promise<CatalogArtworkResult | null> {
+async function lookupAppleCatalog(
+  track: string,
+  artist: string,
+  album = ''
+): Promise<CatalogArtworkResult | null> {
   const token = await getAppleDeveloperToken();
   if (!token) return null;
 
@@ -273,7 +291,9 @@ async function lookupAppleCatalog(track: string, artist: string): Promise<Catalo
         track,
         artist,
         s.attributes?.name ?? '',
-        s.attributes?.artistName ?? ''
+        s.attributes?.artistName ?? '',
+        album,
+        s.attributes?.albumName ?? ''
       ),
     }))
     .sort((a, b) => b.score - a.score);
@@ -343,14 +363,18 @@ async function lookupAppleCatalog(track: string, artist: string): Promise<Catalo
   };
 }
 
-async function lookupItunesFallback(track: string, artist: string): Promise<CatalogArtworkResult | null> {
+async function lookupItunesFallback(
+  track: string,
+  artist: string,
+  album = ''
+): Promise<CatalogArtworkResult | null> {
   try {
-    const term = `${artist} ${cleanTrackTitle(track)}`.trim();
+    const term = `${artist} ${cleanTrackTitle(track)} ${album && album !== 'YouTube Music' && album !== 'Liked Music' ? album : ''}`.trim();
     const url = new URL('https://itunes.apple.com/search');
     url.searchParams.set('term', term);
     url.searchParams.set('media', 'music');
     url.searchParams.set('entity', 'song');
-    url.searchParams.set('limit', '6');
+    url.searchParams.set('limit', '8');
 
     const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
     if (!res.ok) return null;
@@ -366,7 +390,14 @@ async function lookupItunesFallback(track: string, artist: string): Promise<Cata
     const ranked = items
       .map((item) => ({
         item,
-        score: scoreCatalogMatch(track, artist, item.trackName ?? '', item.artistName ?? ''),
+        score: scoreCatalogMatch(
+          track,
+          artist,
+          item.trackName ?? '',
+          item.artistName ?? '',
+          album,
+          item.collectionName ?? ''
+        ),
       }))
       .sort((a, b) => b.score - a.score);
 
@@ -388,9 +419,10 @@ async function lookupItunesFallback(track: string, artist: string): Promise<Cata
 
 export async function resolveCatalogArtwork(
   track: string,
-  artist: string
+  artist: string,
+  album = ''
 ): Promise<CatalogArtworkResult> {
-  const key = `${normalizeText(cleanTrackTitle(track))}|${normalizeText(artist)}`;
+  const key = `${normalizeText(cleanTrackTitle(track))}|${normalizeText(artist)}|${normalizeText(album)}`;
   const cached = catalogCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
@@ -398,13 +430,13 @@ export async function resolveCatalogArtwork(
 
   let result: CatalogArtworkResult | null = null;
   try {
-    result = await lookupAppleCatalog(track, artist);
+    result = await lookupAppleCatalog(track, artist, album);
   } catch {
     result = null;
   }
 
   if (!result?.artworkUrl) {
-    const fallback = await lookupItunesFallback(track, artist);
+    const fallback = await lookupItunesFallback(track, artist, album);
     if (fallback) result = fallback;
   }
 

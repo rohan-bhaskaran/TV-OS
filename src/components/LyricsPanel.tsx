@@ -44,10 +44,6 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-/**
- * Full-stage split LyricsLayer modeled after Lumn.UI's LyricsLayer + LyricsCard +
- * LyricsCover + LyricsView + LyricSyncNudge.
- */
 export function LyricsPanel({
   open,
   loading,
@@ -89,28 +85,39 @@ export function LyricsPanel({
   if (!open) return null;
 
   const effectiveDuration = duration || track.duration || 1;
+  const hasActiveLine = activeIdx >= 0;
 
   return (
     <section className="lyrics-stage" aria-label="Synced Lyrics">
+      <GlassCircleButton
+        size="sm"
+        variant="glass"
+        className="lyrics-close-btn"
+        onClick={onClose}
+        title="Back to Dashboard (Esc)"
+        aria-label="Exit lyrics view"
+      >
+        <X size={15} />
+      </GlassCircleButton>
+
       <div className="lyrics-cover-col">
-        <div className="lyrics-cover-frame">
-          <MotionArtworkView
-            artworkUrl={artworkUrl}
-            motionUrl={motionUrl}
-            motionEnabled={motionEnabled}
-            isPlaying={isPlaying}
-            alt={`${track.title} cover`}
-            videoRef={videoRef}
-            onMotionReadyChange={onMotionReadyChange}
-          />
+        <div className="mac-art-bezel lyrics-bezel">
+          <div className="mac-art-inner">
+            <MotionArtworkView
+              artworkUrl={artworkUrl}
+              motionUrl={motionUrl}
+              motionEnabled={motionEnabled}
+              isPlaying={isPlaying}
+              alt={`${track.title} cover`}
+              videoRef={videoRef}
+              onMotionReadyChange={onMotionReadyChange}
+            />
+          </div>
         </div>
 
         <div className="lyrics-track-info">
           <h2>{track.title}</h2>
-          <p>
-            {track.artist}
-            {track.album ? ` · ${track.album}` : ''}
-          </p>
+          <p>{track.artist}</p>
         </div>
 
         <div className="lyrics-mini-timeline">
@@ -120,8 +127,9 @@ export function LyricsPanel({
             max={effectiveDuration}
             step={0.5}
             ariaLabel="Seek track position"
-            onChange={onSeek}
+            accentColor="rgba(255,255,255,0.88)"
             compact
+            onChange={onSeek}
           />
           <div className="time-row">
             <span>{formatTime(currentTime)}</span>
@@ -131,22 +139,22 @@ export function LyricsPanel({
 
         <div className="lyrics-mini-transport">
           <GlassCircleButton size="sm" variant="glass" onClick={() => onStepTrack(-1)} aria-label="Previous track">
-            <SkipBack size={16} />
+            <SkipBack size={15} fill="currentColor" />
           </GlassCircleButton>
           <GlassCircleButton
             size="md"
-            variant="solid"
+            variant="glass"
+            className="mac-play-circle"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
-            {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+            {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="play-nudge" />}
           </GlassCircleButton>
           <GlassCircleButton size="sm" variant="glass" onClick={() => onStepTrack(1)} aria-label="Next track">
-            <SkipForward size={16} />
+            <SkipForward size={15} fill="currentColor" />
           </GlassCircleButton>
         </div>
 
-        {/* Inline LyricSyncNudge for Bluetooth delay */}
         <div className="lyric-sync-nudge glass-pill">
           <span className="sync-label">
             Sync {syncOffset === 0 ? '0.00s' : `${syncOffset > 0 ? '+' : ''}${syncOffset.toFixed(2)}s`}
@@ -185,13 +193,6 @@ export function LyricsPanel({
       </div>
 
       <div className="lyrics-viewport-col">
-        <div className="lyrics-top-meta">
-          <span className="pill-subtle">Synced Lyrics · LRCLIB</span>
-          <GlassCircleButton size="sm" variant="glass" onClick={onClose} aria-label="Exit lyrics view">
-            <X size={15} />
-          </GlassCircleButton>
-        </div>
-
         <div className="lyrics-stage-scroll">
           {loading && <p className="lyrics-stage-status">Finding lyrics…</p>}
 
@@ -209,17 +210,20 @@ export function LyricsPanel({
           {!loading && !lyrics?.instrumental && parsedLines.length > 0 && (
             <div className="lyrics-stage-lines">
               {parsedLines.map((line, i) => {
-                const isActive = i === activeIdx;
-                const isPast = activeIdx >= 0 && i < activeIdx;
-                const dist = activeIdx >= 0 ? Math.abs(i - activeIdx) : i;
-                const depthClass =
-                  isActive
-                    ? 'is-active'
-                    : dist === 1
-                      ? 'is-near'
-                      : dist === 2
-                        ? 'is-mid'
-                        : 'is-far';
+                const isActive = hasActiveLine && i === activeIdx;
+                const isPast = hasActiveLine && i < activeIdx;
+                let depthClass = 'is-upcoming-idle';
+                if (hasActiveLine) {
+                  const dist = Math.abs(i - activeIdx);
+                  depthClass =
+                    isActive
+                      ? 'is-active'
+                      : dist === 1
+                        ? 'is-near'
+                        : dist === 2
+                          ? 'is-mid'
+                          : 'is-far';
+                }
                 return (
                   <button
                     key={`${line.time}-${i}`}

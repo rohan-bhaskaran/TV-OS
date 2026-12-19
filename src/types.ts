@@ -13,10 +13,11 @@ export interface RimPalette {
 }
 
 export interface LumnSettings {
+  rimEnabled: boolean;
   gradientMode: GradientMode;
   animationMode: AnimationMode;
-  rimThickness: number; // 0.15..2.50 (default 1.0)
-  rimGlow: number; // 0.0..3.0 (default 1.0)
+  rimThickness: number; // 0.15..2.50 (default 0.85)
+  rimGlow: number; // 0.0..3.0 (default 2.15)
   cornerRadius: number; // 0..32 pt (default 16)
   ambientOverride: boolean;
   ambientColor: string; // hex #rrggbb
@@ -28,10 +29,11 @@ export interface LumnSettings {
 }
 
 export const DEFAULT_SETTINGS: LumnSettings = {
+  rimEnabled: true,
   gradientMode: 'two',
   animationMode: 'music_sync',
-  rimThickness: 1.0,
-  rimGlow: 1.15,
+  rimThickness: 0.85,
+  rimGlow: 2.15,
   cornerRadius: 16,
   ambientOverride: false,
   ambientColor: '#ff3d33',

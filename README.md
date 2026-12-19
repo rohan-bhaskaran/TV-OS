@@ -33,7 +33,7 @@ Recreation of **Lumn** (`ARKProprietary.Lumn` v1.1.2.0) built as a local Web App
    ```bash
    npm run dev
    ```
-   Open `http://127.0.0.1:5173`. (Featured tracks and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.)
+   Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Featured tracks and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
 
 ## Verification
 

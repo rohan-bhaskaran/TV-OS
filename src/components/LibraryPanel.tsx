@@ -260,6 +260,8 @@ export function LibraryPanel({
           <>
             <form className="inline-form" onSubmit={handlePasteUrl}>
               <input
+                id="ytm-paste-url"
+                name="trackUrl"
                 type="text"
                 placeholder="Paste music.youtube.com or youtube.com link…"
                 value={urlInput}
@@ -318,6 +320,8 @@ export function LibraryPanel({
           <>
             <form className="inline-form" onSubmit={handleSearch}>
               <input
+                id="ytm-search-query"
+                name="searchQuery"
                 type="text"
                 placeholder="Search songs or artists on YouTube Music…"
                 value={searchQuery}

@@ -14,11 +14,28 @@ describe('Motion artwork & catalog matcher', () => {
     expect(cleanTrackTitle('Sunflower [Official Music Video] ft. Swae Lee')).toBe('Sunflower');
   });
 
-  it('scores matching songs higher than unrelated results', () => {
+  it('scores matching songs higher than unrelated results and boosts album matches', () => {
     const exact = scoreCatalogMatch('Blinding Lights', 'The Weeknd', 'Blinding Lights', 'The Weeknd');
     const wrong = scoreCatalogMatch('Blinding Lights', 'The Weeknd', 'Starboy', 'Daft Punk');
+    const rightAlbum = scoreCatalogMatch(
+      'Sunflower',
+      'Post Malone',
+      'Sunflower',
+      'Post Malone',
+      'Spider-Man: Into the Spider-Verse',
+      'Spider-Man: Into the Spider-Verse (Soundtrack)'
+    );
+    const otherAlbum = scoreCatalogMatch(
+      'Sunflower',
+      'Post Malone',
+      'Sunflower',
+      'Post Malone',
+      'Spider-Man: Into the Spider-Verse',
+      "Hollywood's Bleeding"
+    );
     expect(exact).toBeGreaterThan(90);
     expect(wrong).toBeLessThan(35);
+    expect(rightAlbum).toBeGreaterThan(otherAlbum);
   });
 
   it('strictly allowlists only HTTPS YouTube and Apple media hosts', () => {

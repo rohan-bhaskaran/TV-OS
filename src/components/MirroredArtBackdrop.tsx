@@ -7,6 +7,8 @@ interface MirroredArtBackdropProps {
   hasMotionVideo: boolean;
   isPlaying: boolean;
   motionEnabled: boolean;
+  fullBleed: boolean;
+  visible: boolean;
   bloomRef: MutableRefObject<number>;
   dim: number;
 }
@@ -17,31 +19,35 @@ export function MirroredArtBackdrop({
   hasMotionVideo,
   isPlaying,
   motionEnabled,
+  fullBleed,
+  visible,
   bloomRef,
   dim,
 }: MirroredArtBackdropProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<MirroredArtRenderer | null>(null);
+  const loadedImageRef = useRef<HTMLImageElement | null>(null);
   const [fallback, setFallback] = useState(false);
 
   const stateRef = useRef({
     hasMotionVideo,
     isPlaying,
     motionEnabled,
+    fullBleed,
     dim,
   });
-  stateRef.current = { hasMotionVideo, isPlaying, motionEnabled, dim };
+  stateRef.current = { hasMotionVideo, isPlaying, motionEnabled, fullBleed, dim };
 
-  // Load static artwork into the WebGL2 textures whenever artworkUrl changes
+  // Load static artwork and upload only if current renderer is alive
   useEffect(() => {
     if (!artworkUrl) return;
     let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      if (!cancelled) {
-        rendererRef.current?.uploadSource(img, true);
-      }
+      if (cancelled) return;
+      loadedImageRef.current = img;
+      rendererRef.current?.uploadSource(img, true);
     };
     img.src = artworkUrl;
     return () => {
@@ -53,6 +59,7 @@ export function MirroredArtBackdrop({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    let disposed = false;
     let renderer: MirroredArtRenderer;
     try {
       renderer = new MirroredArtRenderer(canvas);
@@ -62,12 +69,8 @@ export function MirroredArtBackdrop({
     }
     rendererRef.current = renderer;
 
-    // Upload initial artwork if already cached
-    if (artworkUrl) {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => renderer.uploadSource(img, true);
-      img.src = artworkUrl;
+    if (loadedImageRef.current && loadedImageRef.current.complete && loadedImageRef.current.naturalWidth > 0) {
+      renderer.uploadSource(loadedImageRef.current, true);
     }
 
     let rafId = 0;
@@ -76,6 +79,7 @@ export function MirroredArtBackdrop({
     let lastSoftUpdateMs = 0;
 
     const tick = (nowMs: number) => {
+      if (disposed) return;
       rafId = window.requestAnimationFrame(tick);
       if (document.hidden) {
         lastMs = nowMs;
@@ -86,10 +90,9 @@ export function MirroredArtBackdrop({
       lastMs = nowMs;
 
       const s = stateRef.current;
-      const speed = s.motionEnabled ? (s.isPlaying ? 1.0 : 0.32) : 0.0;
+      const speed = s.motionEnabled ? (s.isPlaying ? 1.0 : 0.25) : 0.0;
       animTime += dt * speed;
 
-      // Feed live Motion Artwork video frames into the warped backdrop when playing
       const vid = videoRef?.current;
       if (s.hasMotionVideo && s.motionEnabled && vid && vid.readyState >= 2 && vid.videoWidth > 0) {
         const rebuildSoft = nowMs - lastSoftUpdateMs > 90;
@@ -104,27 +107,28 @@ export function MirroredArtBackdrop({
         time: animTime,
         bloom: bloomRef.current,
         motionActive: s.motionEnabled,
+        fullBleed: s.fullBleed,
         dim: s.dim,
       });
     };
 
     rafId = window.requestAnimationFrame(tick);
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
       rendererRef.current = null;
       renderer.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bloomRef, videoRef]);
 
   if (fallback) {
     return (
-      <div className="backdrop-layer" aria-hidden="true">
+      <div className={`backdrop-layer ${visible ? 'is-visible' : ''}`} aria-hidden="true">
         <div
           className="backdrop-fallback"
           style={{
             background:
-              'radial-gradient(circle at 30% 35%, color-mix(in srgb, var(--hot) 34%, transparent), transparent 60%), radial-gradient(circle at 75% 70%, color-mix(in srgb, var(--deep) 38%, transparent), #060609 75%)',
+              'radial-gradient(circle at 30% 35%, color-mix(in srgb, var(--hot) 28%, transparent), transparent 60%), radial-gradient(circle at 75% 70%, color-mix(in srgb, var(--deep) 32%, transparent), #111112 75%)',
           }}
         />
       </div>
@@ -132,8 +136,12 @@ export function MirroredArtBackdrop({
   }
 
   return (
-    <div className="backdrop-layer" aria-hidden="true">
+    <div
+      className={`backdrop-layer ${visible ? 'is-visible' : ''} ${fullBleed ? 'is-full-bleed' : ''}`}
+      aria-hidden="true"
+    >
       <canvas ref={canvasRef} className="mirrored-backdrop-canvas" />
+      {fullBleed && <div className="full-bleed-scrim" />}
     </div>
   );
 }

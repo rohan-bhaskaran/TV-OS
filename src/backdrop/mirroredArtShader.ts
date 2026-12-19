@@ -94,6 +94,7 @@ export interface MirroredArtParams {
   time: number;
   bloom: number;
   motionActive: boolean;
+  fullBleed: boolean;
   dim: number;
 }
 
@@ -139,6 +140,7 @@ export class MirroredArtRenderer {
   private softCtx: CanvasRenderingContext2D | null;
   private crop: [number, number, number, number] = [0, 0, 1, 1];
   private hasSource = false;
+  private disposed = false;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
@@ -248,6 +250,7 @@ export class MirroredArtRenderer {
 
   /** Uploads a static artwork image or current video frame + rebuilds the blurred 3-tile strip. */
   uploadSource(source: HTMLImageElement | HTMLVideoElement, rebuildSoft = true): void {
+    if (this.disposed) return;
     const w = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
     const h = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
     if (w <= 0 || h <= 0) return;
@@ -258,6 +261,7 @@ export class MirroredArtRenderer {
     this.crop = [sx / w, sy / h, side / w, side / h];
 
     const { gl } = this;
+    if (gl.isContextLost()) return;
     gl.bindTexture(gl.TEXTURE_2D, this.texImg);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
@@ -266,7 +270,7 @@ export class MirroredArtRenderer {
       const tile = 128;
       ctx.save();
       ctx.clearRect(0, 0, tile * 3, tile);
-      ctx.filter = 'blur(16px) saturate(1.38)';
+      ctx.filter = 'blur(18px) saturate(1.28)';
       // Left mirrored tile
       ctx.save();
       ctx.translate(tile, 0);
@@ -291,9 +295,11 @@ export class MirroredArtRenderer {
   }
 
   render(p: MirroredArtParams): void {
+    if (this.disposed) return;
     const { gl } = this;
-    // Render backdrop at up to 1.0x CSS pixels (soft atmospheric shader doesn't need 2x DPR)
-    const renderScale = Math.min(p.scale, 1.0);
+    if (gl.isContextLost()) return;
+    // Full-bleed crisp art uses up to 1.5x DPR; soft atmospheric mode uses 1.0x
+    const renderScale = p.fullBleed ? Math.min(p.scale, 1.5) : Math.min(p.scale, 1.0);
     const pixelW = Math.max(1, Math.round(p.widthPts * renderScale));
     const pixelH = Math.max(1, Math.round(p.heightPts * renderScale));
     if (gl.canvas.width !== pixelW || gl.canvas.height !== pixelH) {
@@ -320,28 +326,38 @@ export class MirroredArtRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.texMapB);
     gl.uniform1i(this.uniforms.uMapB, 3);
 
-    // Tile side covers vertical height cleanly so side strips mirror smoothly
-    const side = Math.max(p.heightPts * 1.08, p.widthPts * 0.52);
-    const warpBase = p.motionActive ? 1.0 : 0.45;
-    const bloomLift = 1.0 + p.bloom * 0.45;
-    const warpA = 145 * warpBase * bloomLift;
-    const warpB = 95 * warpBase * bloomLift;
+    // Full-bleed mode matches macOS Lumn artwork-cyan.webp: razor-sharp centered square + softly blurred mirrored wings
+    const side = p.fullBleed
+      ? Math.max(p.heightPts, 1)
+      : Math.max(p.heightPts * 1.08, p.widthPts * 0.52);
+
+    const bloomLift = 1.0 + p.bloom * 0.35;
+    const warpA = p.fullBleed
+      ? (p.motionActive ? 14.0 : 0.0) * bloomLift
+      : 140.0 * (p.motionActive ? 1.0 : 0.45) * bloomLift;
+    const warpB = p.fullBleed
+      ? (p.motionActive ? 9.0 : 0.0) * bloomLift
+      : 92.0 * (p.motionActive ? 1.0 : 0.45) * bloomLift;
+
+    const maskSolid = p.fullBleed ? 0.04 : 0.34;
+    const maskClear = p.fullBleed ? 0.22 : 0.56;
 
     gl.uniform2f(this.uniforms.uSize, p.widthPts, p.heightPts);
     gl.uniform1f(this.uniforms.uScale, renderScale);
     gl.uniform1f(this.uniforms.uSide, side);
     gl.uniform4f(this.uniforms.uCrop, this.crop[0], this.crop[1], this.crop[2], this.crop[3]);
     gl.uniform2f(this.uniforms.uAmount, warpA, warpB);
-    // Keep soft blurred three-tile blending strongly active across the viewport for liquid atmosphere
-    gl.uniform3f(this.uniforms.uMask, 0.34, 0.56, this.hasSource ? 1.0 : 0.0);
-    gl.uniform2f(this.uniforms.uMapOffsetA, (p.time * 0.018) % 1, (p.time * 0.011) % 1);
-    gl.uniform2f(this.uniforms.uMapOffsetB, (-p.time * 0.013) % 1, (p.time * 0.016) % 1);
+    gl.uniform3f(this.uniforms.uMask, maskSolid, maskClear, this.hasSource ? 1.0 : 0.0);
+    gl.uniform2f(this.uniforms.uMapOffsetA, (p.time * 0.016) % 1, (p.time * 0.01) % 1);
+    gl.uniform2f(this.uniforms.uMapOffsetB, (-p.time * 0.012) % 1, (p.time * 0.014) % 1);
     gl.uniform1f(this.uniforms.uDim, p.dim);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     const { gl } = this;
     gl.deleteTexture(this.texImg);
     gl.deleteTexture(this.texSoft);
