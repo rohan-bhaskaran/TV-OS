@@ -1,4 +1,4 @@
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 
 interface MotionArtworkViewProps {
   artworkUrl: string;
@@ -12,8 +12,8 @@ interface MotionArtworkViewProps {
 }
 
 /**
- * Displays high-res square catalog artwork and seamlessly crossfades into live
- * looping Motion Artwork video when available and enabled.
+ * Displays high-res square catalog artwork with silky crossfades between tracks
+ * and seamless transition into live looping Motion Artwork video when available.
  */
 export function MotionArtworkView({
   artworkUrl,
@@ -25,12 +25,52 @@ export function MotionArtworkView({
   onMotionReadyChange,
   className = '',
 }: MotionArtworkViewProps) {
+  const [displayedSrc, setDisplayedSrc] = useState(artworkUrl);
+  const [previousSrc, setPreviousSrc] = useState<string | null>(null);
+  const [fadingIn, setFadingIn] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const displayedRef = useRef(artworkUrl);
+  const clearPrevTimerRef = useRef<number | null>(null);
 
   const activeMotionSrc =
     motionEnabled && motionUrl
       ? `/api/artwork/motion-mp4?url=${encodeURIComponent(motionUrl)}`
       : null;
+
+  // Preload incoming artwork offscreen before crossfading so covers never flash blank
+  useEffect(() => {
+    if (!artworkUrl || artworkUrl === displayedRef.current) return;
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (cancelled) return;
+      const prev = displayedRef.current;
+      displayedRef.current = artworkUrl;
+      setPreviousSrc(prev);
+      setDisplayedSrc(artworkUrl);
+      setFadingIn(true);
+      if (clearPrevTimerRef.current !== null) {
+        window.clearTimeout(clearPrevTimerRef.current);
+      }
+      clearPrevTimerRef.current = window.setTimeout(() => {
+        setPreviousSrc(null);
+        setFadingIn(false);
+      }, 480);
+    };
+    img.src = artworkUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [artworkUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (clearPrevTimerRef.current !== null) {
+        window.clearTimeout(clearPrevTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setVideoReady(false);
@@ -51,10 +91,20 @@ export function MotionArtworkView({
 
   return (
     <div className={`motion-art-container ${className}`}>
+      {previousSrc && (
+        <img
+          src={previousSrc}
+          alt=""
+          aria-hidden="true"
+          className="cover-img cover-img-prev"
+          crossOrigin="anonymous"
+        />
+      )}
       <img
-        src={artworkUrl}
+        key={displayedSrc}
+        src={displayedSrc}
         alt={alt}
-        className="cover-img"
+        className={`cover-img ${fadingIn ? 'cover-img-enter' : ''}`}
         crossOrigin="anonymous"
       />
       {activeMotionSrc && (
@@ -70,7 +120,7 @@ export function MotionArtworkView({
           muted
           playsInline
           crossOrigin="anonymous"
-          onCanPlay={() => {
+          onLoadedData={() => {
             setVideoReady(true);
             onMotionReadyChange?.(true);
           }}

@@ -29,18 +29,22 @@ const makeTrack = (overrides: Partial<Track>): Track => ({
   ...overrides,
 });
 
-describe('Verci catalog completeness (Mac 13 / Windows 10)', () => {
-  it('includes all 13 macOS styles and marks the exact 3 macOS-only Native Design variants', () => {
-    expect(VERCI_STYLES).toHaveLength(13);
+describe('Verci & Aesthetic catalog completeness', () => {
+  it('includes all 17 styles (4 Aesthetic & Cinema + 13 Verci) and marks the 3 macOS-only Native variants', () => {
+    expect(VERCI_STYLES).toHaveLength(17);
     const windowsStyles = VERCI_STYLES.filter((s) => !s.macOnly);
     const macOnlyStyles = VERCI_STYLES.filter((s) => s.macOnly);
-    expect(windowsStyles).toHaveLength(10);
+    expect(windowsStyles).toHaveLength(14);
     expect(macOnlyStyles.map((s) => s.id)).toEqual([
       'native_money',
       'native_map',
       'native_notifications',
     ]);
     expect(LYRICS_FONTS).toHaveLength(7);
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Apple Glass');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Cinema');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Neon Aura');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Vinyl Card');
     expect(VERCI_STYLES.map((s) => s.label)).toContain('Drift 3D');
     expect(VERCI_STYLES.map((s) => s.label)).toContain('Starlight');
     expect(VERCI_STYLES.map((s) => s.label)).toContain('iMessage');

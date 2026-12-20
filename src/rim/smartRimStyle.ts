@@ -20,7 +20,18 @@ export const RIM_STYLE_LABELS: Record<RimStyle, string> = {
   pulse: 'Pulse',
   sides: 'Side Curtains',
   wave: 'Wave',
+  aurora: 'Aurora',
+  prism: 'Prism',
+  corners: 'Corner Halos',
+  horizon: 'Horizon Glow',
 };
+
+const AURORA_RE =
+  /\b(aurora|northern|sky|starlight|celestial|ethereal|heaven|moon|cosmos|nebula|cloud|angel|halo|float)\b/i;
+const PRISM_RE =
+  /\b(prism|rainbow|crystal|diamond|glass|iridescent|chrome|mirror|shimmer|glitter|kaleidoscope|psychedelic)\b/i;
+const HORIZON_RE =
+  /\b(sunset|sunrise|horizon|golden|warm|amber|dawn|dusk|ocean|beach|coast|summer night|velvet|soul|jazz)\b/i;
 
 const HIGH_ENERGY_RE =
   /\b(blinding|lights|midnight|electric|neon|synth|remix|club|rave|dance|hyper|turbo|rush|fire|burn|wild|party|fast|run|night|city|cyber)\b/i;
@@ -74,7 +85,18 @@ export function chooseSmartRimStyle(input: SmartRimInput): SmartRimDecision {
   if (instrumental || CALM_RE.test(text)) {
     return avgSat < 0.45
       ? { style: 'sides', reason: 'Calm atmospheric track' }
-      : { style: 'ambient', reason: 'Smooth ambient track' };
+      : { style: 'aurora', reason: 'Ethereal ambient curtains' };
+  }
+
+  // 2b. Thematic aesthetic rim cues (Aurora, Prism, Horizon)
+  if (PRISM_RE.test(text)) {
+    return { style: 'prism', reason: 'Iridescent prism shimmer' };
+  }
+  if (AURORA_RE.test(text)) {
+    return { style: 'aurora', reason: 'Celestial aurora curtains' };
+  }
+  if (HORIZON_RE.test(text)) {
+    return { style: 'horizon', reason: 'Warm cinematic horizon glow' };
   }
 
   // 3. High-energy synthwave / night / electronic cues
@@ -108,7 +130,7 @@ export function chooseSmartRimStyle(input: SmartRimInput): SmartRimDecision {
     return { style: 'orbit', reason: 'Energetic track pacing' };
   }
   if (track.duration >= 300) {
-    return { style: 'pulse', reason: 'Expansive atmospheric pacing' };
+    return { style: 'corners', reason: 'Sculptural corner halos' };
   }
-  return { style: 'ambient', reason: 'Balanced ambient glow' };
+  return { style: 'horizon', reason: 'Cinematic horizon glow' };
 }

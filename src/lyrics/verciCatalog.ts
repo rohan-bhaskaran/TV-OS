@@ -1,7 +1,7 @@
 import type { LyricsFont, LyricsStyle, RimPalette, Track } from '../types';
 import { rgbToHsv } from '../rim/dominantColors';
 
-export type LyricsStyleFamily = 'kinetic' | 'motion' | 'native';
+export type LyricsStyleFamily = 'editorial' | 'kinetic' | 'motion' | 'native';
 
 export interface VerciStyleMeta {
   id: LyricsStyle;
@@ -20,6 +20,48 @@ export interface VerciStyleMeta {
  * - 3 macOS-exclusive Native Design styles (Money, Map, Notifications)
  */
 export const VERCI_STYLES: readonly VerciStyleMeta[] = [
+  // Family 0: Aesthetic & Cinema (TV-OS Signatures)
+  {
+    id: 'karaoke_glass',
+    label: 'Apple Glass',
+    family: 'editorial',
+    familyLabel: 'Aesthetic & Cinema',
+    macOnly: false,
+    usesNativeColors: false,
+    blurb: 'Spatial Apple Music lyrics with focal depth blur and live word sweep.',
+    palette: ['#090B14', '#162038', '#3B82F6', '#F8FAFC'],
+  },
+  {
+    id: 'cinema_sub',
+    label: 'Cinema',
+    family: 'editorial',
+    familyLabel: 'Aesthetic & Cinema',
+    macOnly: false,
+    usesNativeColors: false,
+    blurb: 'Widescreen editorial subtitles with soft glow and lyric progress rule.',
+    palette: ['#0D0B0A', '#261D19', '#C9A27E', '#FAF6F0'],
+  },
+  {
+    id: 'liquid_glow',
+    label: 'Neon Aura',
+    family: 'editorial',
+    familyLabel: 'Aesthetic & Cinema',
+    macOnly: false,
+    usesNativeColors: false,
+    blurb: 'Dual-tone album gradient typography with ethereal bloom and word flare.',
+    palette: ['#0B0719', '#2E1357', '#FF3E8A', '#38D9FF'],
+  },
+  {
+    id: 'vinyl_sleeve',
+    label: 'Vinyl Card',
+    family: 'editorial',
+    familyLabel: 'Aesthetic & Cinema',
+    macOnly: false,
+    usesNativeColors: false,
+    blurb: 'Floating frosted glass lyric card with a spinning vinyl indicator.',
+    palette: ['#0E0E13', '#23232F', '#A78BFA', '#F4F4F8'],
+  },
+
   // Family 1: Kinetic type (Mac & Windows)
   {
     id: 'ship',
@@ -353,6 +395,18 @@ export function chooseSmartLyricsFont(
   const avgSat = (s1 + s2) * 0.5;
   const avgVal = (v1 + v2) * 0.5;
 
+  if (style === 'cinema_sub') {
+    return avgSat < 0.48 ? 'didot' : 'new_york';
+  }
+  if (style === 'karaoke_glass') {
+    return 'sf_pro';
+  }
+  if (style === 'liquid_glow') {
+    return 'avenir_next';
+  }
+  if (style === 'vinyl_sleeve') {
+    return 'sf_rounded';
+  }
   if (style === 'constellation') {
     return avgVal < 0.48 || SERIF_MOOD_RE.test(text) ? 'didot' : 'new_york';
   }
@@ -535,11 +589,21 @@ export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDeci
     return pick(picked, 'Moody low-key artwork palette');
   }
   if (avgSat >= 0.55 && spread >= 0.24) {
-    const vividPool: LyricsStyle[] = ['ship', 'fisheye', 'visual', 'fisheye_visual'];
+    const vividPool: LyricsStyle[] = [
+      'liquid_glow',
+      'karaoke_glass',
+      'ship',
+      'fisheye',
+      'visual',
+      'fisheye_visual',
+    ];
     const picked = vividPool[seed % vividPool.length];
     return pick(picked, 'Vibrant contrasting album cover');
   }
   const balancedPool: LyricsStyle[] = [
+    'karaoke_glass',
+    'cinema_sub',
+    'vinyl_sleeve',
     'ship',
     'visual',
     'branches',

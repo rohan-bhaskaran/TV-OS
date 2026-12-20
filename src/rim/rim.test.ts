@@ -9,6 +9,7 @@ import {
 } from './dominantColors';
 import { extractYouTubeVideoId, findActiveLineIndex, parseLrc } from '../lyrics/lrcParser';
 import { edgeMaskAlpha, mirroredTileU } from '../backdrop/mirroredArtShader';
+import { chooseSmartBackdropStyle } from '../backdrop/smartBackdropStyle';
 import { MusicSyncClock } from '../audio/musicSyncClock';
 import { chooseSmartRimStyle } from './smartRimStyle';
 import type { RgbTuple, RimPalette, Track } from '../types';
@@ -211,5 +212,101 @@ describe('Smart song-based rim style selector', () => {
       bpm: null,
     });
     expect(calm.style).toBe('sides');
+  });
+});
+
+describe('Smart studio Artwork FX selector', () => {
+  const vividContrast: RimPalette = {
+    hot: [0.1, 0.85, 0.95],
+    deep: [0.98, 0.52, 0.12],
+    balance: 0.52,
+    accents: [
+      [0.1, 0.85, 0.95],
+      [0.98, 0.52, 0.12],
+      [0.8, 0.9, 0.95],
+    ],
+  };
+
+  const moodyPalette: RimPalette = {
+    hot: [0.3, 0.31, 0.34],
+    deep: [0.16, 0.17, 0.2],
+    balance: 0.5,
+    accents: [
+      [0.3, 0.31, 0.34],
+      [0.16, 0.17, 0.2],
+      [0.24, 0.25, 0.28],
+    ],
+  };
+
+  const track = (overrides: Partial<Track>): Track => ({
+    id: 'art12345678',
+    title: 'Track',
+    artist: 'Artist',
+    album: 'Album',
+    duration: 210,
+    artworkUrl: '',
+    ...overrides,
+  });
+
+  it('picks subtle studio framing when live motion video is active', () => {
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'After Hours', artist: 'The Weeknd' }),
+        palette: moodyPalette,
+        bpm: null,
+        hasMotionVideo: true,
+      }).style
+    ).toBe('noir_halo');
+
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'Blinding Lights', artist: 'The Weeknd' }),
+        palette: vividContrast,
+        bpm: null,
+        hasMotionVideo: true,
+      }).style
+    ).toBe('cinema_flare');
+  });
+
+  it('picks studio FX across cinema, prism, bokeh, noir, and live BPM', () => {
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'Blinding Lights', artist: 'The Weeknd' }),
+        palette: vividContrast,
+        bpm: null,
+      }).style
+    ).toBe('cinema_flare');
+
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'Crystal Neon', artist: 'Chromeo' }),
+        palette: vividContrast,
+        bpm: null,
+      }).style
+    ).toBe('prism_glass');
+
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'Golden Acoustic', artist: 'Norah Jones' }),
+        palette: vividContrast,
+        bpm: null,
+      }).style
+    ).toBe('velvet_bokeh');
+
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'Untitled', artist: 'Artist' }),
+        palette: moodyPalette,
+        bpm: null,
+      }).style
+    ).toBe('noir_halo');
+
+    expect(
+      chooseSmartBackdropStyle({
+        track: track({ title: 'Track', artist: 'Artist' }),
+        palette: vividContrast,
+        bpm: 134,
+      }).style
+    ).toBe('prism_glass');
   });
 });

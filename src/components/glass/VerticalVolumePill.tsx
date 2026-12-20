@@ -57,12 +57,15 @@ export function VerticalVolumePill({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
       e.preventDefault();
+      e.stopPropagation();
       onChangeVolume(Math.min(100, effective + 5));
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
       e.preventDefault();
+      e.stopPropagation();
       onChangeVolume(Math.max(0, effective - 5));
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
+      e.stopPropagation();
       onToggleMute();
     }
   };

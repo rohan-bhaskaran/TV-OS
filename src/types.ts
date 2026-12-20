@@ -1,11 +1,34 @@
 export type GradientMode = 'one' | 'two';
 export type AnimationMode = 'default' | 'music_sync' | 'idle' | 'off';
-export type RimStyle = 'ambient' | 'orbit' | 'dual_orbit' | 'pulse' | 'sides' | 'wave';
+export type RimStyle =
+  | 'ambient'
+  | 'orbit'
+  | 'dual_orbit'
+  | 'pulse'
+  | 'sides'
+  | 'wave'
+  | 'aurora'
+  | 'prism'
+  | 'corners'
+  | 'horizon';
+export type BackdropStyle =
+  | 'liquid_wave'
+  | 'aurora_silk'
+  | 'vinyl_pulse'
+  | 'prism_glass'
+  | 'cinema_flare'
+  | 'velvet_bokeh'
+  | 'noir_halo'
+  | 'pure_crisp';
 export type ControlOrientation = 'horizontal' | 'vertical';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlayerPreference = 'music_first' | 'music_only' | 'any';
 
 export type LyricsStyle =
+  | 'karaoke_glass'
+  | 'cinema_sub'
+  | 'liquid_glow'
+  | 'vinyl_sleeve'
   | 'ship'
   | 'fisheye'
   | 'visual'
@@ -59,6 +82,7 @@ export interface LumnSettings {
   lyricsSecondaryColor: string;
   lyricsSyncOffset: number; // seconds, e.g. -2.0..+2.0
   motionArtwork: boolean;
+  backdropStyle: BackdropStyle;
   autoplayEnabled: boolean;
   playerPreference: PlayerPreference;
   showOverFullscreen: boolean;
@@ -85,6 +109,7 @@ export const DEFAULT_SETTINGS: LumnSettings = {
   lyricsSecondaryColor: '#fbf9f5',
   lyricsSyncOffset: 0,
   motionArtwork: true,
+  backdropStyle: 'liquid_wave',
   autoplayEnabled: true,
   playerPreference: 'music_first',
   showOverFullscreen: true,
