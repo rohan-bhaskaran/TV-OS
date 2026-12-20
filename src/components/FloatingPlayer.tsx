@@ -97,13 +97,14 @@ export function useFloatingPlayer(onToggleQueue: () => void) {
       if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       const plain = !event.altKey && !event.shiftKey;
       const overlayModifier = event.altKey && event.shiftKey;
-      if (event.code === 'KeyO' && (plain || overlayModifier)) {
+      const letter = event.key.toLowerCase();
+      if (letter === 'o' && (plain || overlayModifier)) {
         event.preventDefault();
         void toggle();
-      } else if (event.code === 'KeyM' && overlayModifier && open) {
+      } else if (letter === 'm' && overlayModifier && open) {
         event.preventDefault();
         toggleMode();
-      } else if (event.code === 'KeyQ' && plain) {
+      } else if (letter === 'q' && plain) {
         event.preventDefault();
         if (event.currentTarget === surface) window.focus();
         onToggleQueue();

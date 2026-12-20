@@ -18,7 +18,7 @@ Ambient OLED YouTube Music player with an Apple Liquid-Glass interface, WebGL2 s
 
 ## Keyboard Shortcuts
 
-Global shortcuts work whenever focus is not inside a text input or dropdown:
+Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `Q` and `Alt + Shift + M` also work in the floating player.
 
 | Shortcut | Action |
 | --- | --- |

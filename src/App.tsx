@@ -818,7 +818,7 @@ export function App() {
           return !v;
         });
         setVolumeOpen(false);
-      } else if (e.code === 'KeyO' && e.shiftKey) {
+      } else if (e.key.toLowerCase() === 'o' && e.shiftKey) {
         toggleOrientation();
       } else if (e.key === 'e' || e.key === 'E') {
         if (currentTrack) setAlbumExpanded((v) => !v);
