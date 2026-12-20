@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Aperture,
   Columns2,
   Disc3,
-  Lightbulb,
   ListMusic,
   MessageSquareQuote,
   Orbit,
@@ -44,6 +44,11 @@ import { VerticalVolumePill } from './components/glass/VerticalVolumePill';
 import { YouTubePlayer, type PlayerHandle } from './player/YouTubePlayer';
 import { FALLBACK_PALETTE, extractPaletteFromImageUrl, rgbToHex } from './rim/dominantColors';
 import { chooseSmartRimStyle, RIM_STYLE_LABELS } from './rim/smartRimStyle';
+import {
+  BACKDROP_STYLE_LABELS,
+  BACKDROP_STYLE_ORDER,
+  chooseSmartBackdropStyle,
+} from './backdrop/smartBackdropStyle';
 import { chooseSmartLyricsStyle, VERCI_STYLES, VERCI_STYLE_LABELS } from './lyrics/verciCatalog';
 import { BeatDetector } from './audio/beatDetector';
 
@@ -59,20 +64,6 @@ const RIM_STYLE_ORDER: RimStyle[] = [
   'corners',
   'horizon',
 ];
-
-const BACKDROP_STYLE_ORDER: BackdropStyle[] = [
-  'liquid_wave',
-  'aurora_silk',
-  'vinyl_pulse',
-  'pure_crisp',
-];
-
-const BACKDROP_STYLE_LABELS: Record<BackdropStyle, string> = {
-  liquid_wave: 'Liquid Wave',
-  aurora_silk: 'Aurora Silk',
-  vinyl_pulse: 'Beat Pulse',
-  pure_crisp: 'Studio Crisp',
-};
 
 const SETTINGS_KEY = 'lumn-ytmusic-settings-v4';
 const HISTORY_KEY = 'lumn-ytmusic-history-v1';
@@ -97,9 +88,10 @@ function loadSettings(): LumnSettings {
       localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('lumn-ytmusic-settings-v3');
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<LumnSettings>;
-    // Never restore a manual rimStyle override across reloads
+    // Never restore manual rimStyle or backdropStyle overrides across reloads
     const rest = { ...parsed };
     delete rest.rimStyle;
+    delete rest.backdropStyle;
     return { ...DEFAULT_SETTINGS, ...rest };
   } catch {
     return DEFAULT_SETTINGS;
@@ -146,6 +138,7 @@ export function App() {
 
   // Ephemeral manual overrides (never saved to localStorage; reset on song change)
   const [manualRimStyle, setManualRimStyle] = useState<RimStyle | null>(null);
+  const [manualBackdropStyle, setManualBackdropStyle] = useState<BackdropStyle | null>(null);
   const [manualLyricsStyle, setManualLyricsStyle] = useState<LyricsStyle | null>(null);
   const [manualLyricsFont, setManualLyricsFont] = useState<LyricsFont | null>(null);
 
@@ -174,6 +167,7 @@ export function App() {
     try {
       const toPersist = { ...settings } as Partial<LumnSettings>;
       delete toPersist.rimStyle;
+      delete toPersist.backdropStyle;
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(toPersist));
     } catch {
       // Ignore storage quota issues
@@ -183,6 +177,7 @@ export function App() {
   // Reset ephemeral manual style overrides whenever the song changes
   useEffect(() => {
     setManualRimStyle(null);
+    setManualBackdropStyle(null);
     setManualLyricsStyle(null);
     setManualLyricsFont(null);
   }, [currentTrack?.id]);
@@ -668,6 +663,22 @@ export function App() {
     [displayTrack, palette, bpm, lyrics?.syncedLyrics, lyrics?.plainLyrics, lyrics?.instrumental]
   );
 
+  // Smartly auto-pick studio Artwork FX from song cues, tempo, palette, and motion video state
+  const smartBackdrop = useMemo(
+    () =>
+      displayTrack
+        ? chooseSmartBackdropStyle({
+            track: displayTrack,
+            palette,
+            bpm,
+            instrumental: Boolean(lyrics?.instrumental),
+            hasMotionVideo,
+          })
+        : { style: 'liquid_wave' as BackdropStyle, reason: 'Balanced studio liquid motion' },
+    [displayTrack, palette, bpm, lyrics?.instrumental, hasMotionVideo]
+  );
+
+  const effectiveBackdropStyle = manualBackdropStyle ?? smartBackdrop.style;
   const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
   const effectiveLyricsFont = manualLyricsFont ?? smartLyrics.font;
   const getPlaybackTime = useCallback(() => playerRef.current?.getTime() ?? null, []);
@@ -722,12 +733,35 @@ export function App() {
   ]);
 
   const cycleBackdropStyle = useCallback(() => {
-    const idx = BACKDROP_STYLE_ORDER.indexOf(settings.backdropStyle);
-    const next = BACKDROP_STYLE_ORDER[(idx + 1) % BACKDROP_STYLE_ORDER.length];
-    updateSettings({ backdropStyle: next, motionArtwork: true });
+    let nextManual: BackdropStyle | null;
+    if (manualBackdropStyle === null) {
+      const smartIdx = BACKDROP_STYLE_ORDER.indexOf(smartBackdrop.style);
+      nextManual = BACKDROP_STYLE_ORDER[(smartIdx + 1) % BACKDROP_STYLE_ORDER.length];
+    } else {
+      const curIdx = BACKDROP_STYLE_ORDER.indexOf(manualBackdropStyle);
+      const nextIdx = (curIdx + 1) % BACKDROP_STYLE_ORDER.length;
+      nextManual =
+        BACKDROP_STYLE_ORDER[nextIdx] === smartBackdrop.style
+          ? null
+          : BACKDROP_STYLE_ORDER[nextIdx];
+    }
+    setManualBackdropStyle(nextManual);
+    if (!settings.motionArtwork) updateSettings({ motionArtwork: true });
     if (currentTrack && !albumExpanded) setAlbumExpanded(true);
-    showNotice(`Artwork · ${BACKDROP_STYLE_LABELS[next]}`);
-  }, [settings.backdropStyle, currentTrack, albumExpanded, updateSettings, showNotice]);
+
+    const label = nextManual
+      ? `Artwork FX · ${BACKDROP_STYLE_LABELS[nextManual]}`
+      : `Artwork FX · Auto (${BACKDROP_STYLE_LABELS[smartBackdrop.style]})`;
+    showNotice(label);
+  }, [
+    manualBackdropStyle,
+    smartBackdrop.style,
+    settings.motionArtwork,
+    currentTrack,
+    albumExpanded,
+    updateSettings,
+    showNotice,
+  ]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -814,8 +848,9 @@ export function App() {
     () => ({
       ...settings,
       rimStyle: manualRimStyle ?? smartRim.style,
+      backdropStyle: effectiveBackdropStyle,
     }),
-    [settings, manualRimStyle, smartRim.style]
+    [settings, manualRimStyle, smartRim.style, effectiveBackdropStyle]
   );
 
   return (
@@ -838,7 +873,7 @@ export function App() {
         hasMotionVideo={hasMotionVideo}
         isPlaying={isPlaying}
         motionEnabled={settings.motionArtwork}
-        backdropStyle={settings.backdropStyle}
+        backdropStyle={effectiveBackdropStyle}
         fullBleed={albumExpanded}
         visible={backdropVisible}
         bloomRef={bloomRef}
@@ -997,12 +1032,12 @@ export function App() {
             <GlassCircleButton
               size="md"
               variant="glass"
-              className={settings.rimEnabled ? 'mac-rail-solid-active' : ''}
-              onClick={() => updateSettings({ rimEnabled: !settings.rimEnabled })}
-              title={settings.rimEnabled ? 'Rim Light On — click to toggle' : 'Rim Light Off'}
-              aria-label="Toggle rim light"
+              active={Boolean(manualBackdropStyle)}
+              onClick={cycleBackdropStyle}
+              title={`Switch Artwork FX (${manualBackdropStyle ? BACKDROP_STYLE_LABELS[manualBackdropStyle] : `Auto: ${BACKDROP_STYLE_LABELS[smartBackdrop.style]}`}) (B)`}
+              aria-label="Switch artwork FX"
             >
-              <Lightbulb size={20} />
+              <Aperture size={20} />
             </GlassCircleButton>
 
             <GlassCircleButton
@@ -1221,12 +1256,12 @@ export function App() {
           <GlassCircleButton
             size="sm"
             variant="glass"
-            active={settings.rimEnabled}
-            onClick={() => updateSettings({ rimEnabled: !settings.rimEnabled })}
-            title={settings.rimEnabled ? 'Turn Rim Glow Off' : 'Turn Rim Glow On'}
-            aria-label={settings.rimEnabled ? 'Turn Rim Glow Off' : 'Turn Rim Glow On'}
+            active={Boolean(manualBackdropStyle)}
+            onClick={cycleBackdropStyle}
+            title={`Switch Artwork FX (${manualBackdropStyle ? BACKDROP_STYLE_LABELS[manualBackdropStyle] : `Auto: ${BACKDROP_STYLE_LABELS[smartBackdrop.style]}`}) (B)`}
+            aria-label="Switch artwork FX"
           >
-            <Lightbulb size={18} />
+            <Aperture size={18} />
           </GlassCircleButton>
 
           <button
@@ -1323,6 +1358,8 @@ export function App() {
         settings={effectiveRimSettings}
         smartRim={smartRim}
         manualRimStyle={manualRimStyle}
+        smartBackdrop={smartBackdrop}
+        manualBackdropStyle={manualBackdropStyle}
         smartLyrics={smartLyrics}
         manualLyricsStyle={manualLyricsStyle}
         manualLyricsFont={manualLyricsFont}
@@ -1333,6 +1370,10 @@ export function App() {
         hasMotionVideo={hasMotionVideo}
         onChange={updateSettings}
         onSelectRimStyle={(choice) => setManualRimStyle(choice === 'auto' ? null : choice)}
+        onSelectBackdropStyle={(choice) => {
+          setManualBackdropStyle(choice === 'auto' ? null : choice);
+          if (!settings.motionArtwork) updateSettings({ motionArtwork: true });
+        }}
         onSelectLyricsStyle={(choice) => setManualLyricsStyle(choice === 'auto' ? null : choice)}
         onSelectLyricsFont={(choice) => setManualLyricsFont(choice === 'auto' ? null : choice)}
         onToggleAudioSync={handleToggleAudioSync}

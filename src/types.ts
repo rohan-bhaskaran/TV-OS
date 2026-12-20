@@ -11,7 +11,15 @@ export type RimStyle =
   | 'prism'
   | 'corners'
   | 'horizon';
-export type BackdropStyle = 'liquid_wave' | 'aurora_silk' | 'vinyl_pulse' | 'pure_crisp';
+export type BackdropStyle =
+  | 'liquid_wave'
+  | 'aurora_silk'
+  | 'vinyl_pulse'
+  | 'prism_glass'
+  | 'cinema_flare'
+  | 'velvet_bokeh'
+  | 'noir_halo'
+  | 'pure_crisp';
 export type ControlOrientation = 'horizontal' | 'vertical';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlayerPreference = 'music_first' | 'music_only' | 'any';

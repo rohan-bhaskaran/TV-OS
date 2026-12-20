@@ -69,6 +69,10 @@ describe('Pure YouTube Music (music.youtube.com WEB_REMIX) parsers', () => {
       duration: 177,
       artworkUrl: 'https://yt3.googleusercontent.com/test=w1200-h1200-l95-rj',
     });
+
+    // maxDurationSec filters out multi-hour compilation mixes
+    expect(parseYtmSearchTracks(mockSearch, 10, 120)).toHaveLength(0);
+    expect(parseYtmSearchTracks(mockSearch, 10, 720)).toHaveLength(1);
   });
 
   it('parses RDAMVM Up Next Radio playlistPanelVideoRenderer tracks and search suggestions', () => {

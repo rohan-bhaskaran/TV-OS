@@ -12,6 +12,11 @@ import {
 } from '../types';
 import { RIM_STYLE_LABELS, type SmartRimDecision } from '../rim/smartRimStyle';
 import {
+  BACKDROP_STYLE_LABELS,
+  BACKDROP_STYLE_ORDER,
+  type SmartBackdropDecision,
+} from '../backdrop/smartBackdropStyle';
+import {
   LYRICS_FONTS,
   LYRICS_FONT_LABELS,
   VERCI_STYLES,
@@ -28,6 +33,8 @@ interface MacSettingsPopoverProps {
   settings: LumnSettings;
   smartRim: SmartRimDecision;
   manualRimStyle: RimStyle | null;
+  smartBackdrop: SmartBackdropDecision;
+  manualBackdropStyle: BackdropStyle | null;
   smartLyrics: SmartLyricsDecision;
   manualLyricsStyle: LyricsStyle | null;
   manualLyricsFont: LyricsFont | null;
@@ -38,6 +45,7 @@ interface MacSettingsPopoverProps {
   hasMotionVideo: boolean;
   onChange: (patch: Partial<LumnSettings>) => void;
   onSelectRimStyle: (style: RimStyle | 'auto') => void;
+  onSelectBackdropStyle: (style: BackdropStyle | 'auto') => void;
   onSelectLyricsStyle: (style: LyricsStyle | 'auto') => void;
   onSelectLyricsFont: (font: LyricsFont | 'auto') => void;
   onToggleAudioSync: () => void;
@@ -52,6 +60,8 @@ export function MacSettingsPopover({
   settings,
   smartRim,
   manualRimStyle,
+  smartBackdrop,
+  manualBackdropStyle,
   smartLyrics,
   manualLyricsStyle,
   manualLyricsFont,
@@ -62,6 +72,7 @@ export function MacSettingsPopover({
   hasMotionVideo,
   onChange,
   onSelectRimStyle,
+  onSelectBackdropStyle,
   onSelectLyricsStyle,
   onSelectLyricsFont,
   onToggleAudioSync,
@@ -86,6 +97,8 @@ export function MacSettingsPopover({
 
   const selectedStyleValue = manualRimStyle ?? 'auto';
   const smartLabel = RIM_STYLE_LABELS[smartRim.style];
+  const selectedBackdropValue = manualBackdropStyle ?? 'auto';
+  const smartBackdropLabel = BACKDROP_STYLE_LABELS[smartBackdrop.style];
   const selectedLyricsValue = manualLyricsStyle ?? 'auto';
   const selectedFontValue = manualLyricsFont ?? 'auto';
   const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
@@ -487,7 +500,7 @@ export function MacSettingsPopover({
           <div>
             <div className="mac-label">Motion artwork</div>
             <div className="mac-sublabel">
-              {hasMotionVideo ? 'Live animated cover active' : 'Smooth liquid wave backdrop'}
+              {hasMotionVideo ? 'Live animated cover active' : 'Studio-grade animated backdrop'}
             </div>
           </div>
           <LumnSwitch
@@ -497,25 +510,34 @@ export function MacSettingsPopover({
           />
         </div>
 
-        <div className="mac-row">
-          <label className="mac-label" htmlFor="mac-backdrop-style-select">
-            Artwork FX
-          </label>
-          <div className="mac-select-wrap">
-            <select
-              id="mac-backdrop-style-select"
-              name="backdropStyle"
-              className="mac-select"
-              disabled={!settings.motionArtwork}
-              value={settings.backdropStyle}
-              onChange={(e) => onChange({ backdropStyle: e.target.value as BackdropStyle })}
-            >
-              <option value="liquid_wave">Liquid Wave</option>
-              <option value="aurora_silk">Aurora Silk</option>
-              <option value="vinyl_pulse">Beat Pulse</option>
-              <option value="pure_crisp">Studio Crisp</option>
-            </select>
-            <ChevronsUpDown size={13} className="mac-select-chevron" aria-hidden="true" />
+        <div className="mac-style-block">
+          <div className="mac-row">
+            <label className="mac-label" htmlFor="mac-backdrop-style-select">
+              Artwork FX
+            </label>
+            <div className="mac-select-wrap">
+              <select
+                id="mac-backdrop-style-select"
+                name="backdropStyle"
+                className="mac-select mac-select-wide"
+                disabled={!settings.motionArtwork}
+                value={selectedBackdropValue}
+                onChange={(e) => onSelectBackdropStyle(e.target.value as BackdropStyle | 'auto')}
+              >
+                <option value="auto">Auto ({smartBackdropLabel})</option>
+                {BACKDROP_STYLE_ORDER.map((styleId) => (
+                  <option key={styleId} value={styleId}>
+                    {BACKDROP_STYLE_LABELS[styleId]}
+                  </option>
+                ))}
+              </select>
+              <ChevronsUpDown size={13} className="mac-select-chevron" aria-hidden="true" />
+            </div>
+          </div>
+          <div className="mac-sublabel">
+            {manualBackdropStyle
+              ? 'Manual for this song · not saved'
+              : `Smart pick · ${smartBackdrop.reason}`}
           </div>
         </div>
 

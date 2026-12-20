@@ -8,7 +8,8 @@ import type { BackdropStyle } from '../types';
  *  - Subtle Contrast Adaptive Sharpening (CAS) on the centered full-screen artwork
  *  - Analytical float-precision curl & liquid wave refraction (zero 8-bit stair-stepping)
  *  - Real-time 13-tap dual-ring GPU blur on mirrored side wings (zero CPU stall)
- *  - 4 aesthetic backdrop motion modes: Liquid Wave, Aurora Silk, Beat Pulse, Studio Crisp
+ *  - 8 studio-grade backdrop FX: Liquid Wave, Aurora Silk, Beat Pulse, Studio Crisp,
+ *    Prism Glass, Cinema Flare, Velvet Bokeh, and Studio Halo
  *  - Hardware crossfade between previous and incoming artwork + anti-banding OLED dither
  */
 
@@ -50,7 +51,7 @@ uniform float uBlurRadius;   // wing blur radius in tile UV space
 uniform float uZoom;         // subtle organic breathing zoom
 uniform float uTime;         // damped animation clock (seconds)
 uniform float uBloom;        // damped beat bloom (0..1)
-uniform int   uBackdropMode; // 0=liquid_wave, 1=aurora_silk, 2=vinyl_pulse, 3=pure_crisp
+uniform int   uBackdropMode; // 0=liquid_wave, 1=aurora_silk, 2=vinyl_pulse, 3=pure_crisp, 4=prism_glass, 5=cinema_flare, 6=velvet_bokeh, 7=noir_halo
 uniform float uSharpen;      // center tile CAS strength (0..0.5)
 
 out vec4 fragColor;
@@ -162,6 +163,11 @@ void main() {
 
   float causticGlow = 0.0;
   float auroraGlow = 0.0;
+  float prismDisp = 0.0;
+  float bokehGlow = 0.0;
+  float haloSheen = 0.0;
+  float grainAmt = 0.0;
+  float cinemaStreak = 0.0;
 
   if (uBackdropMode == 0) {
     // 0 = LIQUID WAVE: gentle fluid breathing in center + lush rippling ocean waves in wings
@@ -193,6 +199,49 @@ void main() {
     float amp = (6.5 + uBloom * 22.0) * (0.18 + 0.82 * wingFactor);
     q += dir * ring * amp;
     causticGlow = max(0.0, ring) * (0.1 + 0.22 * uBloom) * wingFactor;
+  } else if (uBackdropMode == 4) {
+    // 4 = PRISM GLASS: architectural vertical fluted-glass wings + subtle RGB dispersion
+    float ribFreq = 42.0;
+    float flute = sin(uv.x * ribFreq + uTime * 0.55);
+    float subFlute = cos(uv.x * (ribFreq * 0.5) - uTime * 0.32 + uv.y * 2.4);
+    float glassAmp = (10.0 + uAmount.x * 1.15 + uBloom * 9.0) * wingFactor;
+    q.x += (flute * 0.72 + subFlute * 0.28) * glassAmp;
+    q.y += subFlute * (3.5 + uBloom * 4.5) * wingFactor;
+    prismDisp = (0.0045 + 0.0055 * uBloom) * wingFactor * (0.55 + 0.45 * abs(flute));
+    causticGlow = pow(max(0.0, flute), 4.0) * (0.11 + 0.16 * uBloom) * wingFactor;
+  } else if (uBackdropMode == 5) {
+    // 5 = CINEMA FLARE: slow panoramic anamorphic drift + horizontal studio halation streaks
+    float driftX = sin(uv.y * 4.2 + uTime * 0.48) * (7.0 + uAmount.x * 0.85) * wingFactor;
+    float driftY = cos(uv.x * 2.8 - uTime * 0.36) * (3.0 + uAmount.y * 0.45) * wingFactor;
+    q += vec2(driftX, driftY);
+    float scanBand = pow(0.5 + 0.5 * sin(uv.y * 7.5 - uTime * 0.62), 4.0);
+    float centerBand = exp(-pow((uv.y - 0.5) * 2.4, 2.0));
+    cinemaStreak = (0.34 + 0.46 * scanBand + 0.35 * centerBand) * (0.28 + 0.36 * uBloom) * wingFactor;
+  } else if (uBackdropMode == 6) {
+    // 6 = VELVET BOKEH: soft curl drift + floating warm shallow-depth bokeh lens orbs
+    vec2 softCurl = flowField(uv + uMapOffsetA * 0.65, 0.27, 0.63);
+    q += softCurl * (uAmount.y * (0.32 + 1.15 * wingFactor));
+
+    vec2 asp = vec2(uSize.x / max(uSize.y, 1.0), 1.0);
+    vec2 o1 = vec2(0.14 + 0.05 * sin(uTime * 0.31), 0.28 + 0.08 * cos(uTime * 0.24));
+    vec2 o2 = vec2(0.86 + 0.05 * cos(uTime * 0.27), 0.70 + 0.07 * sin(uTime * 0.29));
+    vec2 o3 = vec2(0.19 + 0.04 * cos(uTime * 0.22 + 1.4), 0.76 + 0.06 * sin(uTime * 0.33));
+    vec2 o4 = vec2(0.82 + 0.04 * sin(uTime * 0.35 + 2.1), 0.25 + 0.07 * cos(uTime * 0.21));
+
+    float b1 = smoothstep(0.24, 0.04, length((uv - o1) * asp));
+    float b2 = smoothstep(0.28, 0.05, length((uv - o2) * asp));
+    float b3 = smoothstep(0.20, 0.03, length((uv - o3) * asp));
+    float b4 = smoothstep(0.22, 0.04, length((uv - o4) * asp));
+    bokehGlow = (b1 * 0.55 + b2 * 0.6 + b3 * 0.45 + b4 * 0.5) * (0.16 + 0.22 * uBloom) * wingFactor;
+  } else if (uBackdropMode == 7) {
+    // 7 = STUDIO HALO: architectural stillness, sculpted gallery spotlight, subtle orbital sheen
+    vec2 fromC = uv - 0.5;
+    float ang = atan(fromC.y, fromC.x);
+    float rad = length(fromC * vec2(1.15, 1.0));
+    float ringHalo = exp(-pow((rad - 0.44) * 5.2, 2.0));
+    float sweep = 0.5 + 0.5 * cos(ang * 2.0 - uTime * 0.42);
+    haloSheen = ringHalo * (0.55 + 0.45 * sweep) * (0.14 + 0.18 * uBloom) * (0.25 + 0.75 * wingFactor);
+    grainAmt = 0.011 * wingFactor;
   }
   // 3 = PURE CRISP: zero displacement, razor-sharp studio framing
 
@@ -209,11 +258,25 @@ void main() {
     float a = smoothstep(0.0, 1.0, rawA);
     if (a > 0.001) {
       vec3 soft = sampleBlurredWings(tilePos, uBlurRadius);
+      if (prismDisp > 0.0002) {
+        float rCh = sampleBlurredWings(tilePos + vec2(prismDisp, 0.0), uBlurRadius * 0.75).r;
+        float bCh = sampleBlurredWings(tilePos - vec2(prismDisp, 0.0), uBlurRadius * 0.75).b;
+        soft = vec3(rCh, soft.g, bCh);
+      }
+      if (cinemaStreak > 0.001) {
+        vec3 s1 = sampleBlendedArt(tilePos + vec2(-0.075, 0.0));
+        vec3 s2 = sampleBlendedArt(tilePos + vec2( 0.075, 0.0));
+        vec3 s3 = sampleBlendedArt(tilePos + vec2(-0.15,  0.0));
+        vec3 s4 = sampleBlendedArt(tilePos + vec2( 0.15,  0.0));
+        vec3 streak = (s1 + s2) * 0.34 + (s3 + s4) * 0.16;
+        vec3 brightStreak = max(streak - 0.18, vec3(0.0)) * 1.45;
+        soft = clamp(soft + brightStreak * cinemaStreak, 0.0, 1.0);
+      }
       rgb = mix(rgb, soft, a);
     }
   }
 
-  // Luminous specular caustic / silk sheen highlights tinted with the artwork's own colors
+  // Luminous specular caustic / silk / bokeh / halo highlights tinted with the artwork's own colors
   if (causticGlow > 0.001) {
     vec3 highlightTint = mix(rgb * 1.4 + 0.14, vec3(1.0), 0.35);
     rgb = clamp(rgb + highlightTint * causticGlow, 0.0, 1.0);
@@ -222,15 +285,26 @@ void main() {
     vec3 auraTint = mix(rgb * 1.35 + 0.08, vec3(0.85, 0.92, 1.0), 0.28);
     rgb = clamp(rgb + auraTint * auroraGlow, 0.0, 1.0);
   }
+  if (bokehGlow > 0.001) {
+    vec3 warmBokeh = mix(rgb * 1.55 + vec3(0.16, 0.12, 0.08), vec3(1.0, 0.94, 0.86), 0.36);
+    rgb = clamp(rgb + warmBokeh * bokehGlow, 0.0, 1.0);
+  }
+  if (haloSheen > 0.001) {
+    vec3 haloTint = mix(rgb * 1.3 + 0.12, vec3(0.94, 0.96, 1.0), 0.32);
+    rgb = clamp(rgb + haloTint * haloSheen, 0.0, 1.0);
+  }
 
   // Cinematic OLED micro-contrast + gentle radial vignette
-  vec3 graded = mix(rgb, smoothstep(0.0, 1.0, rgb), 0.14);
+  float gradeMix = (uBackdropMode == 7) ? 0.24 : 0.14;
+  vec3 graded = mix(rgb, smoothstep(0.0, 1.0, rgb), gradeMix);
   float dist = length((uv - 0.5) * vec2(1.1, 1.0));
-  float vig = mix(1.0, 0.68, smoothstep(0.28, 0.98, dist));
+  float vigDark = (uBackdropMode == 7) ? 0.46 : 0.68;
+  float vig = mix(1.0, vigDark, smoothstep(0.28, 0.98, dist));
   vec3 finalRgb = graded * (1.0 - uDim) * vig;
 
-  // Sub-pixel dither eliminates dark-gradient banding on OLED displays
-  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  // Sub-pixel OLED dither (+ subtle silver-halide micro-grain in Studio Halo mode)
+  float rnd = fract(sin(dot(gl_FragCoord.xy + vec2(uTime * 11.3, 0.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  float dither = rnd / 255.0 + rnd * grainAmt;
   fragColor = vec4(clamp(finalRgb + dither, 0.0, 1.0), 1.0);
 }
 `;
@@ -240,6 +314,10 @@ const BACKDROP_STYLE_INDEX: Record<BackdropStyle, number> = {
   aurora_silk: 1,
   vinyl_pulse: 2,
   pure_crisp: 3,
+  prism_glass: 4,
+  cinema_flare: 5,
+  velvet_bokeh: 6,
+  noir_halo: 7,
 };
 
 export interface MirroredArtParams {
@@ -458,9 +536,11 @@ export class MirroredArtRenderer {
     const maskClear = p.fullBleed ? 0.25 : 0.56;
     const blurRadius = p.fullBleed ? 0.064 : 0.11;
     const zoom =
-      p.motionActive && mode !== 'pure_crisp'
-        ? 1.016 + Math.sin(p.time * 0.34) * 0.011 + p.bloom * 0.014
-        : 1.0;
+      !p.motionActive || mode === 'pure_crisp'
+        ? 1.0
+        : mode === 'noir_halo'
+          ? 1.008 + Math.sin(p.time * 0.26) * 0.005 + p.bloom * 0.006
+          : 1.016 + Math.sin(p.time * 0.34) * 0.011 + p.bloom * 0.014;
 
     gl.uniform2f(this.uniforms.uSize, p.widthPts, p.heightPts);
     gl.uniform1f(this.uniforms.uScale, renderScale);

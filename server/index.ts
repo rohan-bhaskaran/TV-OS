@@ -323,6 +323,7 @@ interface YtVideoItem {
   snippet: {
     title: string;
     channelTitle: string;
+    categoryId?: string;
     thumbnails?: Record<string, { url: string }>;
   };
   contentDetails?: { duration?: string };
@@ -338,9 +339,12 @@ app.get('/api/ytmusic/liked', async (req: Request, res: Response) => {
     const data = await ytFetch<{ items?: YtVideoItem[] }>(session.tokens.accessToken, 'videos', {
       myRating: 'like',
       part: 'snippet,contentDetails',
-      maxResults: '30',
+      maxResults: '50',
     });
-    const tracks = (data.items || []).map((item) => ({
+    const allItems = data.items || [];
+    const musicItems = allItems.filter((item) => item.snippet.categoryId === '10');
+    const chosen = musicItems.length > 0 ? musicItems : allItems;
+    const tracks = chosen.slice(0, 35).map((item) => ({
       id: item.id,
       title: item.snippet.title,
       artist: cleanArtistName(item.snippet.channelTitle),
@@ -414,7 +418,12 @@ app.get('/api/ytmusic/playlist-items', async (req: Request, res: Response) => {
         maxResults: '35',
       }
     );
-    const items = (data.items || []).filter((i) => i.snippet.resourceId?.videoId);
+    const items = (data.items || []).filter(
+      (i) =>
+        i.snippet.resourceId?.videoId &&
+        i.snippet.title !== 'Deleted video' &&
+        i.snippet.title !== 'Private video'
+    );
     const ids = items.map((i) => i.snippet.resourceId!.videoId!).join(',');
     const durations = new Map<string, number>();
     if (ids) {
@@ -489,7 +498,7 @@ app.get('/api/ytmusic/explore', async (req: Request, res: Response) => {
   const moodRaw = typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
   const query = MOOD_QUERIES[moodRaw] || MOOD_QUERIES.trending;
   try {
-    const tracks = await searchYouTubeMusicSongs(query, 16);
+    const tracks = await searchYouTubeMusicSongs(query, 16, 720);
     res.json({ mood: moodRaw, tracks });
   } catch {
     res.json({ mood: moodRaw, tracks: [] });

@@ -393,13 +393,6 @@ body,
   color: #ffffff;
 }
 
-/* High-contrast solid white active toggle matching MacBook lockscreen coffee toggle */
-.mac-rail-solid-active {
-  background: rgba(255, 255, 255, 0.94) !important;
-  color: #09090d !important;
-  border-color: #ffffff !important;
-}
-
 /* ---------- Main Stage: Large Cover + Pitch-Black OLED Aesthetic ---------- */
 .dashboard-stage {
   position: relative;

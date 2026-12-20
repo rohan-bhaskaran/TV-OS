@@ -118,7 +118,11 @@ function parseMetadataSegments(line: string): { artist: string; album: string; d
 }
 
 /** Parses `musicResponsiveListItemRenderer` nodes returned by `music.youtube.com/youtubei/v1/search`. */
-export function parseYtmSearchTracks(root: unknown, limit = 16): PublicYtTrack[] {
+export function parseYtmSearchTracks(
+  root: unknown,
+  limit = 16,
+  maxDurationSec = 0
+): PublicYtTrack[] {
   const nodes = collectByKey(root, 'musicResponsiveListItemRenderer');
   const tracks: PublicYtTrack[] = [];
   const seen = new Set<string>();
@@ -170,6 +174,8 @@ export function parseYtmSearchTracks(root: unknown, limit = 16): PublicYtTrack[]
         }
       }
     }
+
+    if (maxDurationSec > 0 && duration > maxDurationSec) continue;
 
     const thumbList = (
       item.thumbnail as {
@@ -284,11 +290,12 @@ const radioCache = new Map<string, { tracks: PublicYtTrack[]; expiresAt: number 
 /** Pure YouTube Music Songs-only search via `music.youtube.com/youtubei/v1/search`. */
 export async function searchYouTubeMusicSongs(
   query: string,
-  limit = 16
+  limit = 16,
+  maxDurationSec = 0
 ): Promise<PublicYtTrack[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
-  const cacheKey = `${trimmed.toLowerCase()}|${limit}`;
+  const cacheKey = `${trimmed.toLowerCase()}|${limit}|${maxDurationSec}`;
   const cached = searchCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.tracks;
 
@@ -296,7 +303,7 @@ export async function searchYouTubeMusicSongs(
     query: trimmed,
     params: YTM_SONGS_FILTER_PARAMS,
   });
-  const tracks = json ? parseYtmSearchTracks(json, limit) : [];
+  const tracks = json ? parseYtmSearchTracks(json, limit, maxDurationSec) : [];
 
   if (tracks.length > 0) {
     if (searchCache.size > 80) {
@@ -382,13 +389,13 @@ export async function fetchYouTubeMusicAutocomplete(query: string): Promise<stri
 }
 
 export const MOOD_QUERIES: Record<string, string> = {
-  trending: 'top hits 2026',
+  trending: 'The Weeknd Billie Eilish Sabrina Carpenter Dua Lipa',
   indian: 'Sai Abhyankkar Anirudh A R Rahman Tamil Hindi hits',
   chill: 'chill indie night drive',
-  workout: 'workout high energy electronic',
-  focus: 'lofi focus beats instrumental',
-  party: 'dance pop party hits',
-  synthwave: 'synthwave retro 80s neon',
-  romance: 'romantic acoustic r&b love',
-  hiphop: 'hip hop rap hits',
+  workout: 'Fred again Calvin Harris Skrillex Disclosure electronic',
+  focus: 'Nujabes Jinsang Idealism Kupla lofi',
+  party: 'Dua Lipa Calvin Harris Daft Punk Kaytranada dance',
+  synthwave: 'The Midnight Kavinsky Timecop1983 Gunship synthwave',
+  romance: 'Frank Ocean SZA Daniel Caesar Giveon r&b',
+  hiphop: 'Kendrick Lamar Travis Scott Metro Boomin Future',
 };
