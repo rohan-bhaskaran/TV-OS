@@ -29,13 +29,12 @@ import { LumnSwitch } from './glass/LumnSwitch';
 interface LibraryPanelProps {
   open: boolean;
   auth: AuthStatus;
-  currentTrack: Track;
+  currentTrack: Track | null;
   isPlaying: boolean;
   queue: Track[];
   history: Track[];
   radioSuggestions: Track[];
   radioLoading: boolean;
-  demoTracks: Track[];
   autoplayEnabled: boolean;
   shuffleEnabled: boolean;
   repeatMode: RepeatMode;
@@ -84,7 +83,6 @@ export function LibraryPanel({
   history,
   radioSuggestions,
   radioLoading,
-  demoTracks,
   autoplayEnabled,
   shuffleEnabled,
   repeatMode,
@@ -355,8 +353,8 @@ export function LibraryPanel({
   };
 
   const currentIdx = useMemo(
-    () => queue.findIndex((t) => t.id === currentTrack.id),
-    [queue, currentTrack.id]
+    () => (currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : -1),
+    [queue, currentTrack]
   );
 
   const upcomingTracks = useMemo(() => {
@@ -366,13 +364,15 @@ export function LibraryPanel({
 
   const autoplayPreview = useMemo(() => {
     const queuedIds = new Set(queue.map((t) => t.id));
-    queuedIds.add(currentTrack.id);
+    if (currentTrack) queuedIds.add(currentTrack.id);
     return radioSuggestions.filter((t) => !queuedIds.has(t.id)).slice(0, 8);
-  }, [queue, currentTrack.id, radioSuggestions]);
+  }, [queue, currentTrack, radioSuggestions]);
 
   if (!open) return null;
 
-  const currentArtSrc = `/api/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`;
+  const currentArtSrc = currentTrack
+    ? `/api/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`
+    : '';
 
   const renderSkeletonRows = (count = 5) => (
     <ul className="ytm-track-list" aria-hidden="true">
@@ -388,74 +388,77 @@ export function LibraryPanel({
     </ul>
   );
 
-  const renderNowPlayingHero = () => (
-    <section className="ytm-hero-card" aria-label="Now playing">
-      <div
-        className="ytm-hero-backdrop"
-        style={{ backgroundImage: `url("${currentArtSrc}")` }}
-        aria-hidden="true"
-      />
-      <div className="ytm-hero-content">
-        <button
-          type="button"
-          className="ytm-hero-art-btn"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? `Pause ${currentTrack.title}` : `Play ${currentTrack.title}`}
-        >
-          <img src={currentArtSrc} alt="" className="ytm-hero-art" />
-          <span className="ytm-hero-art-overlay" aria-hidden="true">
-            {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
-          </span>
-        </button>
-
-        <div className="ytm-hero-meta">
-          <div className="ytm-hero-eyebrow">
-            <span className={`ytm-live-dot ${isPlaying ? 'is-live' : ''}`} />
-            <span>{isPlaying ? 'Now Playing' : 'Paused'}</span>
-          </div>
-          <div className="ytm-hero-title">{currentTrack.title}</div>
-          <div className="ytm-hero-sub">
-            {currentTrack.artist}
-            {currentTrack.album && currentTrack.album !== 'YouTube Music'
-              ? ` · ${currentTrack.album}`
-              : ''}
-          </div>
-        </div>
-
-        <div className="ytm-hero-actions">
+  const renderNowPlayingHero = () => {
+    if (!currentTrack) return null;
+    return (
+      <section className="ytm-hero-card" aria-label="Now playing">
+        <div
+          className="ytm-hero-backdrop"
+          style={{ backgroundImage: `url("${currentArtSrc}")` }}
+          aria-hidden="true"
+        />
+        <div className="ytm-hero-content">
           <button
             type="button"
-            className="ytm-hero-play-btn"
+            className="ytm-hero-art-btn"
             onClick={onTogglePlay}
-            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? `Pause ${currentTrack.title}` : `Play ${currentTrack.title}`}
           >
-            {isPlaying ? (
-              <Pause size={15} fill="currentColor" />
-            ) : (
-              <Play size={15} fill="currentColor" className="play-nudge" />
-            )}
+            <img src={currentArtSrc} alt="" className="ytm-hero-art" />
+            <span className="ytm-hero-art-overlay" aria-hidden="true">
+              {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+            </span>
           </button>
-          <button
-            type="button"
-            className="ytm-hero-radio-btn"
-            onClick={() => onStartRadio(currentTrack)}
-            title="Start radio from current track"
-            aria-label="Start radio from current track"
-          >
-            <Radio size={14} />
-          </button>
+
+          <div className="ytm-hero-meta">
+            <div className="ytm-hero-eyebrow">
+              <span className={`ytm-live-dot ${isPlaying ? 'is-live' : ''}`} />
+              <span>{isPlaying ? 'Now Playing' : 'Paused'}</span>
+            </div>
+            <div className="ytm-hero-title">{currentTrack.title}</div>
+            <div className="ytm-hero-sub">
+              {currentTrack.artist}
+              {currentTrack.album && currentTrack.album !== 'YouTube Music'
+                ? ` · ${currentTrack.album}`
+                : ''}
+            </div>
+          </div>
+
+          <div className="ytm-hero-actions">
+            <button
+              type="button"
+              className="ytm-hero-play-btn"
+              onClick={onTogglePlay}
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <Pause size={15} fill="currentColor" />
+              ) : (
+                <Play size={15} fill="currentColor" className="play-nudge" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="ytm-hero-radio-btn"
+              onClick={() => onStartRadio(currentTrack)}
+              title="Start radio from current track"
+              aria-label="Start radio from current track"
+            >
+              <Radio size={14} />
+            </button>
+          </div>
         </div>
-      </div>
-    </section>
-  );
+      </section>
+    );
+  };
 
   const renderTrackRow = (
     track: Track,
     sourceList: Track[],
     opts?: { removable?: boolean; isCurrentRow?: boolean }
   ) => {
-    const active = opts?.isCurrentRow ?? track.id === currentTrack.id;
+    const active = opts?.isCurrentRow ?? (currentTrack !== null && track.id === currentTrack.id);
     const durStr = formatDuration(track.duration);
 
     return (
@@ -553,11 +556,13 @@ export function LibraryPanel({
           <div className="ytm-brand-text">
             <span className="ytm-brand-name">YouTube Music</span>
             <span className="ytm-brand-status">
-              {upcomingTracks.length > 0
-                ? `${upcomingTracks.length} up next`
-                : autoplayEnabled
-                  ? 'Autoplay radio ready'
-                  : 'Ambient library'}
+              {!currentTrack
+                ? 'Search or pick a mood'
+                : upcomingTracks.length > 0
+                  ? `${upcomingTracks.length} up next`
+                  : autoplayEnabled
+                    ? 'Autoplay radio ready'
+                    : 'Ambient library'}
             </span>
           </div>
         </div>
@@ -835,7 +840,7 @@ export function LibraryPanel({
                     </div>
                     <div className="ytm-card-rail">
                       {history.slice(0, 10).map((t) => {
-                        const isCur = t.id === currentTrack.id;
+                        const isCur = currentTrack !== null && t.id === currentTrack.id;
                         return (
                           <button
                             key={t.id}
@@ -867,52 +872,51 @@ export function LibraryPanel({
                   </section>
                 )}
 
-                {/* Quick Picks / Live Radio Suggestions from Current Track */}
-                <section className="ytm-surface-block">
-                  <div className="ytm-block-head">
-                    <div>
-                      <span className="ytm-eyebrow">Similar to {currentTrack.title}</span>
-                      <h3>Quick picks</h3>
+                {/* Quick Picks / Live Radio Suggestions or First-Run Prompt */}
+                {currentTrack ? (
+                  <section className="ytm-surface-block">
+                    <div className="ytm-block-head">
+                      <div>
+                        <span className="ytm-eyebrow">Similar to {currentTrack.title}</span>
+                        <h3>Quick picks</h3>
+                      </div>
+                      <button
+                        type="button"
+                        className="ytm-pill-action is-accent"
+                        onClick={() => onStartRadio(currentTrack)}
+                      >
+                        <Radio size={12} /> Start radio
+                      </button>
                     </div>
+
+                    {radioLoading && radioSuggestions.length === 0 ? (
+                      renderSkeletonRows(5)
+                    ) : radioSuggestions.length > 0 ? (
+                      <ul className="ytm-track-list">
+                        {radioSuggestions.slice(0, 8).map((t) => renderTrackRow(t, radioSuggestions))}
+                      </ul>
+                    ) : (
+                      <p className="helper-text">Play any track to generate live YouTube Music suggestions.</p>
+                    )}
+                  </section>
+                ) : (
+                  <div className="ytm-auth-empty">
+                    <span className="ytm-empty-icon">
+                      <Disc3 size={24} />
+                    </span>
+                    <h4>Start listening</h4>
+                    <p>
+                      Search for any song or artist above, paste a YouTube Music link, or pick a mood chip to begin.
+                    </p>
                     <button
                       type="button"
-                      className="ytm-pill-action is-accent"
-                      onClick={() => onStartRadio(currentTrack)}
+                      className="ytm-cta-btn"
+                      onClick={() => setActiveMood('trending')}
                     >
-                      <Radio size={12} /> Start radio
+                      <Sparkles size={14} /> Explore Trending
                     </button>
                   </div>
-
-                  {radioLoading && radioSuggestions.length === 0 ? (
-                    renderSkeletonRows(5)
-                  ) : radioSuggestions.length > 0 ? (
-                    <ul className="ytm-track-list">
-                      {radioSuggestions.slice(0, 8).map((t) => renderTrackRow(t, radioSuggestions))}
-                    </ul>
-                  ) : (
-                    <p className="helper-text">Play any track to generate live YouTube Music suggestions.</p>
-                  )}
-                </section>
-
-                {/* Featured Mix */}
-                <section className="ytm-surface-block">
-                  <div className="ytm-block-head">
-                    <div>
-                      <span className="ytm-eyebrow">Instant Synced Lyrics</span>
-                      <h3>Featured mix</h3>
-                    </div>
-                    <button
-                      type="button"
-                      className="ytm-pill-action"
-                      onClick={() => playShuffled(demoTracks)}
-                    >
-                      <Shuffle size={12} /> Shuffle
-                    </button>
-                  </div>
-                  <ul className="ytm-track-list">
-                    {demoTracks.map((t) => renderTrackRow(t, demoTracks))}
-                  </ul>
-                </section>
+                )}
               </>
             )}
           </div>
@@ -964,7 +968,10 @@ export function LibraryPanel({
                 <button
                   type="button"
                   className="ytm-mode-btn"
-                  onClick={() => onStartRadio(currentTrack)}
+                  disabled={!currentTrack}
+                  onClick={() => {
+                    if (currentTrack) onStartRadio(currentTrack);
+                  }}
                 >
                   <Radio size={13} />
                   <span>New radio</span>
@@ -997,7 +1004,7 @@ export function LibraryPanel({
               )}
             </section>
 
-            {autoplayEnabled && autoplayPreview.length > 0 && (
+            {autoplayEnabled && currentTrack && autoplayPreview.length > 0 && (
               <section className="ytm-surface-block">
                 <div className="ytm-block-head">
                   <div>

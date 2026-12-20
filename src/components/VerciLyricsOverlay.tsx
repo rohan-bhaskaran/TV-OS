@@ -10,6 +10,7 @@ import {
   Compass,
   Crown,
   CreditCard,
+  Disc3,
   Eye,
   Flame,
   Flower2,
@@ -195,6 +196,230 @@ function WordIcon({ icon, size = 26, color }: { icon: WordIconKey; size?: number
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
+}
+
+/* ============================================================================
+   FAMILY 0: AESTHETIC & CINEMA (Apple Glass, Cinema, Neon Aura, Vinyl Card)
+   ============================================================================ */
+
+function KaraokeGlassScene({
+  timedLines,
+  state,
+  colors,
+}: {
+  timedLines: TimedLyricLine[];
+  state: ActiveLyricState;
+  colors: ResolvedColors;
+}) {
+  const active = state.activeLine;
+  if (!active) return null;
+
+  const idx = state.lineIndex;
+  const rows: Array<{ line: TimedLyricLine; offset: number; lineIdx: number }> = [];
+  for (let offset = -1; offset <= 2; offset++) {
+    const targetIdx = idx + offset;
+    if (targetIdx >= 0 && targetIdx < timedLines.length) {
+      rows.push({ line: timedLines[targetIdx], offset, lineIdx: targetIdx });
+    }
+  }
+
+  return (
+    <div className="verci-apple-stage">
+      {rows.map(({ line, offset, lineIdx }) => {
+        const isCurrent = offset === 0;
+        const slotClass =
+          offset < 0 ? 'is-past' : offset === 0 ? 'is-current' : offset === 1 ? 'is-next' : 'is-far';
+        return (
+          <div key={lineIdx} className={`verci-apple-line ${slotClass}`}>
+            {isCurrent ? (
+              <div className="verci-apple-words">
+                {line.words.map((w, wi) => {
+                  const passed = wi < state.wordIndex;
+                  const activeWord = wi === state.wordIndex;
+                  const fillPct = passed
+                    ? 100
+                    : activeWord
+                      ? Math.round(Math.min(1, Math.max(0.08, state.wordProgress)) * 100)
+                      : 0;
+                  return (
+                    <span
+                      key={`${lineIdx}-${wi}`}
+                      className={`verci-apple-word ${passed ? 'is-done' : ''} ${activeWord ? 'is-singing' : ''}`}
+                      style={
+                        {
+                          '--word-fill': `${fillPct}%`,
+                          '--word-glow': colors.highlight,
+                        } as CSSProperties
+                      }
+                    >
+                      {w.text}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <span>{line.text}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CinemaSubScene({
+  state,
+  colors,
+  track,
+}: {
+  state: ActiveLyricState;
+  colors: ResolvedColors;
+  track: Track;
+}) {
+  const line = state.activeLine;
+  if (!line) return null;
+
+  return (
+    <div className="verci-cinema-stage">
+      <div className="verci-cinema-meta">
+        <span>{track.artist}</span>
+        <span className="verci-cinema-sep" />
+        <span>{track.title}</span>
+      </div>
+
+      {state.prevLine && <p className="verci-cinema-ghost">{state.prevLine.text}</p>}
+
+      <p key={state.lineIndex} className="verci-cinema-main" style={{ color: colors.text }}>
+        {line.words.map((w, i) => {
+          const lit = i <= state.wordIndex;
+          const isCur = i === state.wordIndex;
+          return (
+            <span
+              key={`${state.lineIndex}-${i}`}
+              className={`verci-cinema-word ${lit ? 'is-lit' : ''} ${isCur ? 'is-cur' : ''}`}
+              style={isCur ? { color: '#ffffff', textShadow: `0 0 28px ${colors.highlight}` } : undefined}
+            >
+              {w.text}{' '}
+            </span>
+          );
+        })}
+      </p>
+
+      <div className="verci-cinema-rule" aria-hidden="true">
+        <div
+          className="verci-cinema-rule-fill"
+          style={{
+            width: `${Math.round(Math.min(1, Math.max(0.04, state.lineProgress)) * 100)}%`,
+            background: colors.highlight,
+          }}
+        />
+      </div>
+
+      {state.nextLine && <p className="verci-cinema-next">{state.nextLine.text}</p>}
+    </div>
+  );
+}
+
+function LiquidGlowScene({
+  state,
+  colors,
+}: {
+  state: ActiveLyricState;
+  colors: ResolvedColors;
+}) {
+  const line = state.activeLine;
+  if (!line) return null;
+
+  return (
+    <div className="verci-neon-stage">
+      <div className="verci-neon-echo" aria-hidden="true" key={`echo-${state.lineIndex}`}>
+        {line.text}
+      </div>
+
+      <div key={state.lineIndex} className="verci-neon-line">
+        {line.words.map((w, i) => {
+          const isCur = i === state.wordIndex;
+          const arrived = i <= state.wordIndex;
+          return (
+            <span
+              key={`${state.lineIndex}-${i}`}
+              className={`verci-neon-word ${arrived ? 'is-arrived' : 'is-upcoming'} ${isCur ? 'is-current' : ''}`}
+              style={
+                isCur
+                  ? {
+                      textShadow: `0 0 22px ${colors.highlight}, 0 0 54px ${colors.highlight}`,
+                    }
+                  : undefined
+              }
+            >
+              {w.text}
+            </span>
+          );
+        })}
+      </div>
+
+      {state.nextLine && <div className="verci-neon-next">{state.nextLine.text}</div>}
+    </div>
+  );
+}
+
+function VinylSleeveScene({
+  state,
+  colors,
+  track,
+  isPlaying,
+}: {
+  state: ActiveLyricState;
+  colors: ResolvedColors;
+  track: Track;
+  isPlaying: boolean;
+}) {
+  const line = state.activeLine;
+  if (!line) return null;
+
+  return (
+    <div className="verci-vinyl-card">
+      <div className="verci-vinyl-head">
+        <span className={`verci-vinyl-disc ${isPlaying ? 'is-spinning' : ''}`}>
+          <Disc3 size={18} style={{ color: colors.highlight }} />
+        </span>
+        <div className="verci-vinyl-track">
+          <span className="verci-vinyl-title">{track.title}</span>
+          <span className="verci-vinyl-artist">{track.artist}</span>
+        </div>
+        <span className="verci-vinyl-index">
+          {String(state.lineIndex + 1).padStart(2, '0')}
+        </span>
+      </div>
+
+      {state.prevLine && <p className="verci-vinyl-prev">{state.prevLine.text}</p>}
+
+      <p key={state.lineIndex} className="verci-vinyl-active">
+        {line.words.map((w, i) => {
+          const isCur = i === state.wordIndex;
+          const arrived = i <= state.wordIndex;
+          return (
+            <span
+              key={`${state.lineIndex}-${i}`}
+              className={`verci-vinyl-word ${arrived ? 'is-arrived' : ''} ${isCur ? 'is-current' : ''}`}
+              style={
+                isCur
+                  ? {
+                      color: colors.highlightInk,
+                      backgroundColor: colors.highlight,
+                    }
+                  : undefined
+              }
+            >
+              {w.text}
+            </span>
+          );
+        })}
+      </p>
+
+      {state.nextLine && <p className="verci-vinyl-next">{state.nextLine.text}</p>}
+    </div>
+  );
 }
 
 /* ============================================================================
@@ -386,19 +611,28 @@ function CodestyleScene({
   state,
   colors,
   withIcons,
+  track,
 }: {
   state: ActiveLyricState;
   colors: ResolvedColors;
   withIcons: boolean;
+  track: Track;
 }) {
   const line = state.activeLine;
   if (!line) return null;
 
   const lineNo = String(state.lineIndex + 1).padStart(2, '0');
   const prevNo = String(Math.max(1, state.lineIndex)).padStart(2, '0');
+  const safeSlug = track.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'track';
 
   return (
     <div className="verci-code-shell">
+      <div className="verci-code-chrome" aria-hidden="true">
+        <span className="verci-code-dot is-red" />
+        <span className="verci-code-dot is-yellow" />
+        <span className="verci-code-dot is-green" />
+        <span className="verci-code-filename">{safeSlug}.lrc</span>
+      </div>
       {state.prevLine && (
         <div className="verci-code-line is-history">
           <span className="verci-code-gutter">{prevNo}</span>
@@ -1287,6 +1521,8 @@ export function VerciLyricsOverlay({
   const getPlaybackTimeRef = useRef(getPlaybackTime);
   getPlaybackTimeRef.current = getPlaybackTime;
   const needsContinuousProgress =
+    style === 'karaoke_glass' ||
+    style === 'cinema_sub' ||
     style === 'codestyle' ||
     style === 'codestyle_visual' ||
     style === 'branches' ||
@@ -1440,6 +1676,21 @@ export function VerciLyricsOverlay({
     }
 
     switch (style) {
+      case 'karaoke_glass':
+        return <KaraokeGlassScene timedLines={timedLines} state={lyricState} colors={colors} />;
+      case 'cinema_sub':
+        return <CinemaSubScene state={lyricState} colors={colors} track={track} />;
+      case 'liquid_glow':
+        return <LiquidGlowScene state={lyricState} colors={colors} />;
+      case 'vinyl_sleeve':
+        return (
+          <VinylSleeveScene
+            state={lyricState}
+            colors={colors}
+            track={track}
+            isPlaying={isPlaying}
+          />
+        );
       case 'ship':
         return <ShipScene state={lyricState} colors={colors} />;
       case 'fisheye':
@@ -1449,9 +1700,9 @@ export function VerciLyricsOverlay({
       case 'fisheye_visual':
         return <FisheyeScene state={lyricState} colors={colors} withIcons />;
       case 'codestyle':
-        return <CodestyleScene state={lyricState} colors={colors} withIcons={false} />;
+        return <CodestyleScene state={lyricState} colors={colors} withIcons={false} track={track} />;
       case 'codestyle_visual':
-        return <CodestyleScene state={lyricState} colors={colors} withIcons />;
+        return <CodestyleScene state={lyricState} colors={colors} withIcons track={track} />;
       case 'branches':
         return <BranchesScene state={lyricState} colors={colors} />;
       case 'web':

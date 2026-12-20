@@ -60,8 +60,8 @@ export function parseClockDuration(text?: string): number {
 export function upscaleYtmThumb(url: string): string {
   if (!url) return '';
   const normalized = url.startsWith('//') ? `https:${url}` : url;
-  // Upgrade small 60x60 / 120x120 YouTube Music square thumbs to crisp 544x544 square album art
-  return normalized.replace(/=w\d+-h\d+[^&\s]*/i, '=w544-h544-l90-rj');
+  // Upgrade small 60x60 / 120x120 YouTube Music square thumbs to ultra-crisp 1200x1200 square album art
+  return normalized.replace(/=w\d+-h\d+[^&\s]*/i, '=w1200-h1200-l95-rj');
 }
 
 function readRunsText(node: unknown): string {

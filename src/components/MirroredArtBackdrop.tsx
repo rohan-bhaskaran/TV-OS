@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { MirroredArtRenderer } from '../backdrop/mirroredArtShader';
+import type { BackdropStyle } from '../types';
 
 interface MirroredArtBackdropProps {
   artworkUrl: string;
@@ -7,11 +8,14 @@ interface MirroredArtBackdropProps {
   hasMotionVideo: boolean;
   isPlaying: boolean;
   motionEnabled: boolean;
+  backdropStyle: BackdropStyle;
   fullBleed: boolean;
   visible: boolean;
   bloomRef: MutableRefObject<number>;
   dim: number;
 }
+
+const CROSSFADE_SEC = 0.45;
 
 export function MirroredArtBackdrop({
   artworkUrl,
@@ -19,6 +23,7 @@ export function MirroredArtBackdrop({
   hasMotionVideo,
   isPlaying,
   motionEnabled,
+  backdropStyle,
   fullBleed,
   visible,
   bloomRef,
@@ -27,19 +32,30 @@ export function MirroredArtBackdrop({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<MirroredArtRenderer | null>(null);
   const loadedImageRef = useRef<HTMLImageElement | null>(null);
+  const crossfadeRef = useRef<number>(1);
+  const usingVideoRef = useRef<boolean>(false);
   const [fallback, setFallback] = useState(false);
 
   const stateRef = useRef({
     hasMotionVideo,
     isPlaying,
     motionEnabled,
+    backdropStyle,
     fullBleed,
     visible,
     dim,
   });
-  stateRef.current = { hasMotionVideo, isPlaying, motionEnabled, fullBleed, visible, dim };
+  stateRef.current = {
+    hasMotionVideo,
+    isPlaying,
+    motionEnabled,
+    backdropStyle,
+    fullBleed,
+    visible,
+    dim,
+  };
 
-  // Load static artwork and upload only if current renderer is alive
+  // Preload static artwork and trigger a smooth GPU crossfade when ready
   useEffect(() => {
     if (!artworkUrl) return;
     let cancelled = false;
@@ -48,13 +64,27 @@ export function MirroredArtBackdrop({
     img.onload = () => {
       if (cancelled) return;
       loadedImageRef.current = img;
+      usingVideoRef.current = false;
       rendererRef.current?.uploadSource(img, true);
+      crossfadeRef.current = 0;
     };
     img.src = artworkUrl;
     return () => {
       cancelled = true;
     };
   }, [artworkUrl]);
+
+  // If motion video is turned off or unavailable, crossfade cleanly back to static cover
+  useEffect(() => {
+    if ((!hasMotionVideo || !motionEnabled) && usingVideoRef.current) {
+      usingVideoRef.current = false;
+      const img = loadedImageRef.current;
+      if (img && img.complete && img.naturalWidth > 0) {
+        rendererRef.current?.uploadSource(img, true);
+        crossfadeRef.current = 0;
+      }
+    }
+  }, [hasMotionVideo, motionEnabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -70,15 +100,23 @@ export function MirroredArtBackdrop({
     }
     rendererRef.current = renderer;
 
-    if (loadedImageRef.current && loadedImageRef.current.complete && loadedImageRef.current.naturalWidth > 0) {
-      renderer.uploadSource(loadedImageRef.current, true);
+    if (
+      loadedImageRef.current &&
+      loadedImageRef.current.complete &&
+      loadedImageRef.current.naturalWidth > 0
+    ) {
+      renderer.uploadSource(loadedImageRef.current, false);
+      crossfadeRef.current = 1;
     }
 
     let rafId = 0;
     let lastMs = performance.now();
     let animTime = 0;
-    let lastSoftUpdateMs = 0;
+    let smoothSpeed = 0;
+    let smoothBloom = 0;
+    let smoothDim = stateRef.current.dim;
     let lastVideoTime = -1;
+    let wasVisible = false;
 
     const tick = (nowMs: number) => {
       if (disposed) return;
@@ -90,6 +128,7 @@ export function MirroredArtBackdrop({
 
       const s = stateRef.current;
       if (!s.visible) {
+        wasVisible = false;
         lastMs = nowMs;
         return;
       }
@@ -97,16 +136,36 @@ export function MirroredArtBackdrop({
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
 
-      const speed = s.motionEnabled ? (s.isPlaying ? 1.0 : 0.25) : 0.0;
-      animTime += dt * speed;
+      if (!wasVisible) {
+        wasVisible = true;
+        smoothDim = s.dim;
+      }
+
+      // Smoothly ramp drift speed, bloom, and dim for liquid transitions
+      const targetSpeed = s.motionEnabled ? (s.isPlaying ? 1.0 : 0.22) : 0.0;
+      const damp = 1 - Math.exp(-dt * 6.5);
+      smoothSpeed += (targetSpeed - smoothSpeed) * damp;
+      smoothBloom += (bloomRef.current - smoothBloom) * (1 - Math.exp(-dt * 10));
+      smoothDim += (s.dim - smoothDim) * (1 - Math.exp(-dt * 7.5));
+      animTime += dt * smoothSpeed;
+
+      // Advance GPU crossfade smoothly with cubic ease
+      if (crossfadeRef.current < 1) {
+        crossfadeRef.current = Math.min(1, crossfadeRef.current + dt / CROSSFADE_SEC);
+      }
+      const t = crossfadeRef.current;
+      const easedMix = t * t * (3 - 2 * t);
 
       const vid = videoRef?.current;
       if (s.hasMotionVideo && s.motionEnabled && vid && vid.readyState >= 2 && vid.videoWidth > 0) {
-        if (vid.currentTime !== lastVideoTime) {
+        if (!usingVideoRef.current) {
+          usingVideoRef.current = true;
           lastVideoTime = vid.currentTime;
-          const rebuildSoft = nowMs - lastSoftUpdateMs > 320;
-          renderer.uploadSource(vid, rebuildSoft);
-          if (rebuildSoft) lastSoftUpdateMs = nowMs;
+          renderer.uploadSource(vid, true);
+          crossfadeRef.current = 0;
+        } else if (vid.currentTime !== lastVideoTime) {
+          lastVideoTime = vid.currentTime;
+          renderer.uploadSource(vid, false);
         }
       }
 
@@ -115,10 +174,12 @@ export function MirroredArtBackdrop({
         heightPts: window.innerHeight,
         scale: window.devicePixelRatio || 1,
         time: animTime,
-        bloom: bloomRef.current,
+        bloom: smoothBloom,
         motionActive: s.motionEnabled,
+        backdropStyle: s.backdropStyle,
         fullBleed: s.fullBleed,
-        dim: s.dim,
+        dim: smoothDim,
+        crossfade: easedMix,
       });
     };
 

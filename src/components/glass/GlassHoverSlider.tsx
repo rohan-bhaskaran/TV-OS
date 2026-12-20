@@ -72,15 +72,19 @@ export function GlassHoverSlider({
     const delta = e.shiftKey ? big : Math.max(step, range / 40);
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
       e.preventDefault();
+      e.stopPropagation();
       onChange(Math.min(max, clamped + delta));
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
       e.preventDefault();
+      e.stopPropagation();
       onChange(Math.max(min, clamped - delta));
     } else if (e.key === 'Home') {
       e.preventDefault();
+      e.stopPropagation();
       onChange(min);
     } else if (e.key === 'End') {
       e.preventDefault();
+      e.stopPropagation();
       onChange(max);
     }
   };

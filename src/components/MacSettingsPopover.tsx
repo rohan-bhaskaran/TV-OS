@@ -3,6 +3,7 @@ import { Activity, Check, ChevronsUpDown, Minus, Monitor, Plus, RotateCcw } from
 import {
   DEFAULT_SETTINGS,
   type AnimationMode,
+  type BackdropStyle,
   type GradientMode,
   type LumnSettings,
   type LyricsFont,
@@ -92,6 +93,7 @@ export function MacSettingsPopover({
   const smartFontLabel = LYRICS_FONT_LABELS[smartLyrics.font];
   const isNativeLyricsStyle = VERCI_STYLE_MAP[effectiveLyricsStyle].usesNativeColors;
 
+  const editorialStyles = VERCI_STYLES.filter((s) => s.family === 'editorial');
   const kineticStyles = VERCI_STYLES.filter((s) => s.family === 'kinetic');
   const motionStyles = VERCI_STYLES.filter((s) => s.family === 'motion');
   const nativeStyles = VERCI_STYLES.filter((s) => s.family === 'native');
@@ -130,6 +132,10 @@ export function MacSettingsPopover({
               >
                 <option value="auto">Auto ({smartLabel})</option>
                 <option value="ambient">Ambient</option>
+                <option value="aurora">Aurora</option>
+                <option value="prism">Prism</option>
+                <option value="horizon">Horizon Glow</option>
+                <option value="corners">Corner Halos</option>
                 <option value="orbit">Orbit</option>
                 <option value="dual_orbit">Dual Orbit</option>
                 <option value="pulse">Pulse</option>
@@ -284,6 +290,13 @@ export function MacSettingsPopover({
                   onChange={(e) => onSelectLyricsStyle(e.target.value as LyricsStyle | 'auto')}
                 >
                   <option value="auto">Auto ({smartLyricsLabel})</option>
+                  <optgroup label="Aesthetic &amp; Cinema">
+                    {editorialStyles.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </optgroup>
                   <optgroup label="Kinetic Type">
                     {kineticStyles.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -474,7 +487,7 @@ export function MacSettingsPopover({
           <div>
             <div className="mac-label">Motion artwork</div>
             <div className="mac-sublabel">
-              {hasMotionVideo ? 'Live animated cover active' : 'Smooth mirrored backdrop'}
+              {hasMotionVideo ? 'Live animated cover active' : 'Smooth liquid wave backdrop'}
             </div>
           </div>
           <LumnSwitch
@@ -482,6 +495,28 @@ export function MacSettingsPopover({
             onChange={(motionArtwork) => onChange({ motionArtwork })}
             ariaLabel="Toggle motion artwork"
           />
+        </div>
+
+        <div className="mac-row">
+          <label className="mac-label" htmlFor="mac-backdrop-style-select">
+            Artwork FX
+          </label>
+          <div className="mac-select-wrap">
+            <select
+              id="mac-backdrop-style-select"
+              name="backdropStyle"
+              className="mac-select"
+              disabled={!settings.motionArtwork}
+              value={settings.backdropStyle}
+              onChange={(e) => onChange({ backdropStyle: e.target.value as BackdropStyle })}
+            >
+              <option value="liquid_wave">Liquid Wave</option>
+              <option value="aurora_silk">Aurora Silk</option>
+              <option value="vinyl_pulse">Beat Pulse</option>
+              <option value="pure_crisp">Studio Crisp</option>
+            </select>
+            <ChevronsUpDown size={13} className="mac-select-chevron" aria-hidden="true" />
+          </div>
         </div>
 
         <div className="mac-row">

@@ -99,6 +99,11 @@ export function YouTubePlayer({
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const readyRef = useRef(false);
   const loadedIdRef = useRef<string | null>(null);
+  const switchingUntilRef = useRef(0);
+  const lastProgressRef = useRef({ cur: -1, dur: -1 });
+
+  const latestPropsRef = useRef({ videoId, volume, autoPlay });
+  latestPropsRef.current = { videoId, volume, autoPlay };
 
   const callbacksRef = useRef({ onReady, onStateChange, onProgress, onEnded, onError });
   callbacksRef.current = { onReady, onStateChange, onProgress, onEnded, onError };
@@ -131,12 +136,26 @@ export function YouTubePlayer({
           onReady: (e) => {
             if (cancelled) return;
             readyRef.current = true;
+            const latest = latestPropsRef.current;
             loadedIdRef.current = videoId;
-            e.target.setVolume(volume);
+            e.target.setVolume(Math.max(0, Math.min(100, Math.round(latest.volume))));
+            if (latest.videoId && latest.videoId !== videoId) {
+              loadedIdRef.current = latest.videoId;
+              switchingUntilRef.current = performance.now() + 1200;
+              if (latest.autoPlay) {
+                e.target.loadVideoById(latest.videoId);
+              } else {
+                e.target.cueVideoById(latest.videoId);
+              }
+            }
             callbacksRef.current.onReady({
               play: () => e.target.playVideo(),
               pause: () => e.target.pauseVideo(),
-              seekTo: (sec) => e.target.seekTo(Math.max(0, sec), true),
+              seekTo: (sec) => {
+                const target = Math.max(0, sec);
+                lastProgressRef.current.cur = target;
+                e.target.seekTo(target, true);
+              },
               setVolume: (v) => e.target.setVolume(Math.max(0, Math.min(100, Math.round(v)))),
               getTime: () => {
                 try {
@@ -158,6 +177,7 @@ export function YouTubePlayer({
           onStateChange: (e) => {
             if (cancelled) return;
             if (e.data === 1) {
+              switchingUntilRef.current = 0;
               callbacksRef.current.onStateChange(true);
             } else if (e.data === 2 || e.data === 3 || e.data === 5 || e.data === -1) {
               callbacksRef.current.onStateChange(false);
@@ -180,16 +200,20 @@ export function YouTubePlayer({
 
       pollTimer = window.setInterval(() => {
         if (!readyRef.current || !playerRef.current) return;
+        if (performance.now() < switchingUntilRef.current) return;
         try {
           const cur = playerRef.current.getCurrentTime?.() ?? 0;
           const dur = playerRef.current.getDuration?.() ?? 0;
-          if (Number.isFinite(cur) && Number.isFinite(dur)) {
+          if (!Number.isFinite(cur) || !Number.isFinite(dur)) return;
+          const prev = lastProgressRef.current;
+          if (Math.abs(cur - prev.cur) >= 0.2 || Math.abs(dur - prev.dur) >= 0.5) {
+            lastProgressRef.current = { cur, dur };
             callbacksRef.current.onProgress(cur, dur);
           }
         } catch {
           // Ignore transient iframe bridge reads
         }
-      }, 100);
+      }, 150);
     });
 
     return () => {
@@ -211,6 +235,8 @@ export function YouTubePlayer({
     if (!readyRef.current || !playerRef.current || !videoId) return;
     if (loadedIdRef.current === videoId) return;
     loadedIdRef.current = videoId;
+    switchingUntilRef.current = performance.now() + 1200;
+    lastProgressRef.current = { cur: 0, dur: 0 };
     if (autoPlay) {
       playerRef.current.loadVideoById(videoId);
     } else {

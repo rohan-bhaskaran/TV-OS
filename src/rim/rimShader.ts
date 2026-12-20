@@ -1,16 +1,20 @@
 import type { RgbTuple, RimStyle } from '../types';
 
 /**
- * Verbatim WebGL2 (GLSL ES 3.00) port of Lumn.Rim.hlsl recovered from
+ * Enhanced WebGL2 (GLSL ES 3.00) port of Lumn.Rim.hlsl recovered from
  * ARKProprietary.Lumn v1.1.2.0 (Lumn.exe).
  *
- * Preserves the exact mathematical model:
+ * Preserves the exact core mathematical model:
  *  - SdRoundedBox + reversed Sstep inner lip
  *  - ColorAt cosine balance blend, LUMA601 saturation boost (1.35), 1.06 scale,
  *    secondary lift, and drop-bloom amplification
  *  - ThickAt 3-harmonic liquid wobble + Bloom expansion
  *  - Analytical Gaussian blur stack via Abramowitz-Stegun 7.1.26 Normal CDF (Phi)
- *  - REC709 group saturation (1.15) and premultiplied RGBA output
+ *
+ * Upgraded with:
+ *  - Incandescent liquid-glass inner plasma ridge & anti-banding dither
+ *  - Enhanced styles (Ambient, Orbit, Dual Orbit, Pulse, Side Curtains, Wave)
+ *  - 4 new aesthetic styles (Aurora, Prism, Corner Halos, Horizon Glow)
  */
 
 const VERTEX_SHADER = `#version 300 es
@@ -45,15 +49,16 @@ uniform vec3  uDeep;      // secondary RGB 0..1
 uniform float uThickMul;  // thickness multiplier (0.15..2.5)
 uniform float uGlow;      // glow intensity (0..3.0)
 uniform float uCoreOnly;  // 1.0 = crisp band only
-uniform int   uRimStyle;  // 0=ambient, 1=orbit, 2=dual_orbit, 3=pulse, 4=sides, 5=wave
+uniform int   uRimStyle;  // 0..9
 
 out vec4 fragColor;
 
 const float PI = 3.14159265;
+const float TWO_PI = 6.28318530718;
 const vec3  LUMA601 = vec3(0.299, 0.587, 0.114);
 const vec3  REC709  = vec3(0.2126, 0.7152, 0.0722);
 const float SIGMA_PER_RADIUS = 0.945;
-const float GROUP_SATURATION = 1.15;
+const float GROUP_SATURATION = 1.18;
 const float SPANDREL_SIDE    = 0.46329; // sqrt(1 - pi/4)
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
@@ -71,7 +76,7 @@ float Sstep(float e0, float e1, float x) {
 }
 
 float ThetaAt(vec2 c) {
-  return atan(c.y, c.x) / (2.0 * PI) + 0.5 + uPhase;
+  return atan(c.y, c.x) / TWO_PI + 0.5 + uPhase;
 }
 
 vec3 ColorAt(float theta) {
@@ -97,10 +102,15 @@ vec3 ColorAt(float theta) {
   return col;
 }
 
+// Smooth cosine spectrum for Prism / Aurora iridescence
+vec3 IridescentTint(float t) {
+  return 0.58 + 0.42 * cos(TWO_PI * (t + vec3(0.0, 0.33, 0.67)));
+}
+
 float ThickAt(float theta) {
-  float wob = sin(theta * 3.0 * 2.0 * PI - uTime * 1.1) * 0.55
-            + sin(theta * 6.0 * 2.0 * PI + uTime * 0.75) * 0.25
-            + sin(theta * 9.0 * 2.0 * PI + uTime * 1.6) * 0.12;
+  float wob = sin(theta * 3.0 * TWO_PI - uTime * 1.1) * 0.55
+            + sin(theta * 6.0 * TWO_PI + uTime * 0.75) * 0.25
+            + sin(theta * 9.0 * TWO_PI + uTime * 1.6) * 0.12;
   float thick = (7.0 + 1.8 * wob) * uThickMul + uBloom * 9.0;
   return max(thick, 2.0);
 }
@@ -133,85 +143,175 @@ float BandCoverage(vec2 pos, float reach, float s) {
 
 float BlurredReach(float theta, float s, float perimeter) {
   float k = -2.0 * PI * PI * s * s / (perimeter * perimeter);
-  float wob = sin(theta * 3.0 * 2.0 * PI - uTime * 1.1) * 0.55 * exp(k * 9.0)
-            + sin(theta * 6.0 * 2.0 * PI + uTime * 0.75) * 0.25 * exp(k * 36.0)
-            + sin(theta * 9.0 * 2.0 * PI + uTime * 1.6) * 0.12 * exp(k * 81.0);
+  float wob = sin(theta * 3.0 * TWO_PI - uTime * 1.1) * 0.55 * exp(k * 9.0)
+            + sin(theta * 6.0 * TWO_PI + uTime * 0.75) * 0.25 * exp(k * 36.0)
+            + sin(theta * 9.0 * TWO_PI + uTime * 1.6) * 0.12 * exp(k * 81.0);
   float thick = max((7.0 + 1.8 * wob) * uThickMul + uBloom * 9.0, 2.0);
   return thick - 1.25;
 }
 
-// Per-angle intensity envelope for each border rim style (0..5)
-float StyleEnvelope(float theta, vec2 c) {
-  // 0 = Ambient (classic full-perimeter Lumn glow)
-  if (uRimStyle == 0) return 1.0;
+// Per-angle intensity envelope for each border rim style (0..9)
+float StyleEnvelope(float theta, vec2 c, vec2 normPos, out float tipHot, out float ribbonMix) {
+  tipHot = 0.0;
+  ribbonMix = -1.0;
 
-  // 1 = Orbit (single luminous comet racing smoothly around all 4 edges with soft feathered nose + tail)
-  if (uRimStyle == 1) {
-    float head = fract(uPhase * 2.4 + uTime * 0.14);
-    float behind = fract(head - theta);
-    float ahead = fract(theta - head);
-    float tail = exp(-behind * 4.4) * smoothstep(0.0, 0.035, behind);
-    float nose = smoothstep(0.06, 0.0, ahead);
-    return clamp(0.14 + 0.96 * max(tail, nose), 0.0, 1.15);
+  // 0 = Ambient (enhanced silky perimeter glow with delicate traveling sheen)
+  if (uRimStyle == 0) {
+    float sheen = 0.5 + 0.5 * sin(theta * 2.0 * TWO_PI - uTime * 0.85);
+    tipHot = 0.14 * sheen;
+    return 0.9 + 0.14 * sheen;
   }
 
-  // 2 = Dual Orbit (two opposing ribbons chasing symmetrically around the border with soft feathered noses)
+  // 1 = Orbit (incandescent comet head + velvety plasma tail + subtle ghost echo)
+  if (uRimStyle == 1) {
+    float head = fract(uPhase * 2.3 + uTime * 0.135);
+    float behind = fract(head - theta);
+    float ahead = fract(theta - head);
+    float tail = exp(-behind * 3.9) * smoothstep(0.0, 0.028, behind);
+    float nose = smoothstep(0.055, 0.0, ahead);
+    float comet = max(tail, nose);
+    float echo = exp(-fract(head + 0.5 - theta) * 7.5) * 0.28;
+    tipHot = smoothstep(0.075, 0.0, min(behind, ahead)) * 0.82;
+    return clamp(0.11 + 1.02 * max(comet, echo), 0.0, 1.22);
+  }
+
+  // 2 = Dual Orbit (two contrasting luminous ribbons chasing symmetrically)
   if (uRimStyle == 2) {
-    float headA = fract(uPhase * 2.1 + uTime * 0.12);
+    float headA = fract(uPhase * 2.0 + uTime * 0.115);
     float headB = fract(headA + 0.5);
     float behindA = fract(headA - theta);
     float aheadA = fract(theta - headA);
     float behindB = fract(headB - theta);
     float aheadB = fract(theta - headB);
-    float arcA = max(exp(-behindA * 6.5) * smoothstep(0.0, 0.035, behindA), smoothstep(0.055, 0.0, aheadA));
-    float arcB = max(exp(-behindB * 6.5) * smoothstep(0.0, 0.035, behindB), smoothstep(0.055, 0.0, aheadB));
-    return clamp(0.10 + 0.98 * max(arcA, arcB), 0.0, 1.15);
+    float arcA = max(exp(-behindA * 5.6) * smoothstep(0.0, 0.03, behindA), smoothstep(0.05, 0.0, aheadA));
+    float arcB = max(exp(-behindB * 5.6) * smoothstep(0.0, 0.03, behindB), smoothstep(0.05, 0.0, aheadB));
+    ribbonMix = arcB / max(arcA + arcB, 0.001);
+    float tipA = smoothstep(0.06, 0.0, min(behindA, aheadA));
+    float tipB = smoothstep(0.06, 0.0, min(behindB, aheadB));
+    tipHot = max(tipA, tipB) * 0.72;
+    return clamp(0.08 + 1.04 * max(arcA, arcB), 0.0, 1.22);
   }
 
-  // 3 = Pulse (rhythmic breathing halo around the entire screen perimeter)
+  // 3 = Pulse (double-harmonic heartbeat swell + spatial perimeter wave)
   if (uRimStyle == 3) {
-    float breathe = 0.55 + 0.45 * sin(uTime * 2.6) + uBloom * 0.45;
-    return clamp(breathe, 0.25, 1.25);
+    float beat1 = pow(0.5 + 0.5 * sin(uTime * 2.35), 2.2);
+    float beat2 = pow(0.5 + 0.5 * sin(uTime * 4.7 - 0.8), 3.0) * 0.35;
+    float spatial = 0.88 + 0.12 * cos(theta * 2.0 * TWO_PI + uTime * 0.9);
+    float breathe = (0.42 + 0.62 * beat1 + beat2 + uBloom * 0.55) * spatial;
+    tipHot = clamp(beat1 * 0.45 + uBloom * 0.5, 0.0, 0.75);
+    return clamp(breathe, 0.24, 1.28);
   }
 
-  // 4 = Side Curtains (focused left/right edge ambilight fading softly into top/bottom)
+  // 4 = Side Curtains (living vertical aurora curtains on left & right edges)
   if (uRimStyle == 4) {
     vec2 n = normalize(c + vec2(0.0001));
-    float sideWeight = pow(abs(n.x), 1.6);
-    return 0.12 + 0.95 * sideWeight;
+    float sideWeight = pow(abs(n.x), 1.55);
+    float drift = 0.78 + 0.22 * sin(normPos.y * 5.2 - uTime * 1.45 + sign(n.x) * 1.2);
+    tipHot = sideWeight * max(0.0, drift - 0.85) * 2.2;
+    return clamp((0.09 + 1.02 * sideWeight) * drift, 0.08, 1.18);
   }
 
-  // 5 = Wave (multi-crest flowing harmonic shimmer rippling around all edges)
-  float waveA = 0.5 + 0.5 * sin(theta * 4.0 * 2.0 * PI - uTime * 2.8);
-  float waveB = 0.5 + 0.5 * sin(theta * 7.0 * 2.0 * PI + uTime * 1.9);
-  return clamp(0.28 + 0.78 * (waveA * 0.65 + waveB * 0.35), 0.15, 1.15);
+  // 5 = Wave (silky multi-crest liquid shimmer traveling continuously)
+  if (uRimStyle == 5) {
+    float waveA = 0.5 + 0.5 * sin(theta * 4.0 * TWO_PI - uTime * 2.6);
+    float waveB = 0.5 + 0.5 * sin(theta * 7.0 * TWO_PI + uTime * 1.75);
+    float crest = pow(waveA * 0.65 + waveB * 0.35, 1.35);
+    tipHot = smoothstep(0.65, 1.0, crest) * 0.55;
+    return clamp(0.24 + 0.88 * crest, 0.18, 1.2);
+  }
+
+  // 6 = Aurora (dreamy northern-lights curtains cascading along top & upper sides)
+  if (uRimStyle == 6) {
+    float topMask = smoothstep(0.92, 0.08, normPos.y);
+    float ribbon1 = 0.5 + 0.5 * sin(normPos.x * 7.5 + uTime * 0.85 + sin(normPos.y * 4.0 - uTime * 0.5));
+    float ribbon2 = 0.5 + 0.5 * sin(normPos.x * 13.0 - uTime * 1.25);
+    float curtain = mix(ribbon1, ribbon2, 0.35);
+    float intensity = (0.14 + 0.98 * topMask) * (0.64 + 0.46 * curtain);
+    tipHot = topMask * smoothstep(0.62, 1.0, curtain) * 0.52;
+    return clamp(intensity, 0.1, 1.25);
+  }
+
+  // 7 = Prism (liquid-glass iridescent refraction ring gliding smoothly around perimeter)
+  if (uRimStyle == 7) {
+    float glide = 0.5 + 0.5 * sin(theta * 3.0 * TWO_PI - uTime * 1.5);
+    float facet = 0.5 + 0.5 * cos(theta * 6.0 * TWO_PI + uTime * 1.1);
+    tipHot = 0.25 + 0.35 * glide * facet;
+    return clamp(0.76 + 0.34 * glide + 0.12 * facet, 0.6, 1.22);
+  }
+
+  // 8 = Corner Halos (four sculptural corner beacons trading diagonal energy)
+  if (uRimStyle == 8) {
+    vec2 n = normalize(c + vec2(0.0001));
+    float diag = abs(n.x * n.y) * 2.0; // peaks at 45-degree corners
+    float cornerMask = pow(clamp(diag, 0.0, 1.0), 1.45);
+    float pairSign = n.x * n.y >= 0.0 ? 1.0 : -1.0;
+    float sway = 0.74 + 0.26 * sin(uTime * 1.65 * pairSign);
+    tipHot = cornerMask * sway * 0.55;
+    return clamp(0.08 + 1.12 * cornerMask * sway, 0.06, 1.25);
+  }
+
+  // 9 = Horizon Glow (warm cinematic OLED under-glow rising from bottom & lower sides)
+  float bottomMask = smoothstep(0.06, 0.95, normPos.y);
+  float swell = 0.82 + 0.18 * sin(normPos.x * 4.2 - uTime * 1.15) + uBloom * 0.35;
+  tipHot = bottomMask * (0.28 + uBloom * 0.45);
+  return clamp((0.08 + 1.08 * pow(bottomMask, 1.15)) * swell, 0.06, 1.28);
 }
 
 void main() {
   // Convert WebGL bottom-left origin to top-left DIP coordinates matching HLSL SV_Position / Scale
   vec2 pos = vec2(gl_FragCoord.x / uScale, uSizePts.y - gl_FragCoord.y / uScale);
   vec2 c = pos - uSizePts * 0.5;
+  vec2 normPos = clamp(pos / max(uSizePts, vec2(1.0)), 0.0, 1.0);
   float d = -SdRoundedBox(c, uSizePts * 0.5, uCorner);
 
-  // Early-out for interior pixels beyond maximum glow reach (matches Lumn's 4-strip optimization)
-  float maxReach = (12.0 * uThickMul + uBloom * 9.0) + 180.0 * max(uGlow, 0.4);
+  // Early-out for interior pixels beyond maximum glow reach
+  float maxReach = (14.0 * uThickMul + uBloom * 9.0) + 190.0 * max(uGlow, 0.4);
   if (d > maxReach) {
     fragColor = vec4(0.0);
     return;
   }
 
   float theta = ThetaAt(c);
-  float env = StyleEnvelope(theta, c);
+  float tipHot = 0.0;
+  float ribbonMix = -1.0;
+  float env = StyleEnvelope(theta, c, normPos, tipHot, ribbonMix);
   vec3 col = ColorAt(theta);
-  float styleThickBoost = uRimStyle == 3 ? (0.78 + 0.48 * env) : 1.0;
+
+  // Style-specific aesthetic color choreography
+  if (uRimStyle == 2 && ribbonMix >= 0.0) {
+    vec3 colA = saturate3(uHot * 1.28 + 0.06);
+    vec3 colB = saturate3(uDeep * 1.32 + 0.06);
+    col = mix(col, mix(colA, colB, ribbonMix), 0.7);
+  } else if (uRimStyle == 6) {
+    vec3 auroraShift = IridescentTint(normPos.x * 0.55 - uTime * 0.045);
+    col = mix(col, saturate3(col * 0.72 + auroraShift * 0.48), 0.42);
+  } else if (uRimStyle == 7) {
+    vec3 prism = IridescentTint(theta * 1.5 - uTime * 0.075);
+    col = mix(col, saturate3(mix(col, prism, 0.58) * 1.14), 0.68);
+  }
+
+  float styleThickBoost = 1.0;
+  if (uRimStyle == 3) {
+    styleThickBoost = 0.76 + 0.52 * env;
+  } else if (uRimStyle == 5) {
+    styleThickBoost = 0.84 + 0.34 * env;
+  } else if (uRimStyle == 6 || uRimStyle == 9) {
+    styleThickBoost = 0.82 + 0.44 * env;
+  }
+
   float thick = ThickAt(theta) * styleThickBoost;
   float coreA = Sstep(thick, thick - 2.5, d) * saturate(env);
+
+  // Liquid-glass incandescent highlight along the very edge of the rim
+  float innerLip = Sstep(thick * 0.68, 0.0, d) * saturate(env);
+  vec3 luminousCol = mix(col, vec3(1.0), clamp(innerLip * (0.22 + tipHot * 0.42), 0.0, 0.68));
+
   if (uCoreOnly > 0.5) {
-    fragColor = vec4(col * coreA, coreA);
+    fragColor = vec4(luminousCol * coreA, coreA);
     return;
   }
 
-  float g = clamp(uGlow * (0.35 + 0.65 * env), 0.0, 3.0);
+  float g = clamp(uGlow * (0.34 + 0.68 * env), 0.0, 3.0);
   float b = min(g, 1.0);
   float e = max(0.0, g - 1.0) / 2.0;
   float perimeter = 2.0 * (uSizePts.x + uSizePts.y);
@@ -231,8 +331,13 @@ void main() {
   }
   float alpha = 1.0 - keep;
 
-  float l = dot(col, REC709);
-  vec3 sat = saturate3(l + (col - l) * GROUP_SATURATION);
+  vec3 finalCol = mix(col, luminousCol, smoothstep(0.0, 0.85, coreA + innerLip * 0.5));
+  float l = dot(finalCol, REC709);
+  vec3 sat = saturate3(l + (finalCol - l) * GROUP_SATURATION);
+
+  // Subtle sub-pixel dither prevents 8-bit banding across wide OLED glow halos
+  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  sat = saturate3(sat + dither);
   fragColor = vec4(sat * alpha, alpha);
 }
 `;
@@ -244,6 +349,10 @@ const RIM_STYLE_INDEX: Record<RimStyle, number> = {
   pulse: 3,
   sides: 4,
   wave: 5,
+  aurora: 6,
+  prism: 7,
+  corners: 8,
+  horizon: 9,
 };
 
 export interface RimRenderParams {
@@ -275,7 +384,7 @@ export class RimRenderer {
       antialias: false,
       depth: false,
       stencil: false,
-      powerPreference: 'low-power',
+      powerPreference: 'default',
     });
     if (!gl) {
       throw new Error('WebGL2 is not available on this browser.');

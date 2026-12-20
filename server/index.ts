@@ -721,7 +721,19 @@ app.get('/api/artwork', async (req: Request, res: Response) => {
   }
 
   try {
-    const imgRes = await fetch(raw);
+    let imgRes: globalThis.Response | null = null;
+    // Automatically upgrade low-res YouTube hqdefault thumbnails to maxresdefault when available
+    const ytHqMatch = /^https:\/\/i\.ytimg\.com\/vi\/([a-zA-Z0-9_-]{11})\/hqdefault\.jpg$/i.exec(raw);
+    if (ytHqMatch) {
+      const hiResUrl = `https://i.ytimg.com/vi/${ytHqMatch[1]}/maxresdefault.jpg`;
+      const probe = await fetch(hiResUrl);
+      if (probe.ok && (probe.headers.get('content-type') || '').startsWith('image/')) {
+        imgRes = probe;
+      }
+    }
+    if (!imgRes) {
+      imgRes = await fetch(raw);
+    }
     if (!imgRes.ok) {
       res.status(imgRes.status).end();
       return;

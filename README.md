@@ -4,10 +4,10 @@ Ambient OLED YouTube Music player with an Apple Liquid-Glass interface, WebGL2 s
 
 ## Features
 
-1. **WebGL2 Rim Shader & Smart Styles** (`src/rim/rimShader.ts`, `src/rim/smartRimStyle.ts`): 1:1 GLSL ES 3.00 port of Lumn's `Lumn.Rim.hlsl` (three-harmonic liquid wobble, cosine two-color balance blend, drop-bloom amplification, and 3-layer analytical Gaussian blur) with 6 styles (`Ambient`, `Orbit`, `Dual Orbit`, `Pulse`, `Side Curtains`, `Wave`) and automatic per-track style selection.
-2. **Album Art Color Sync & Motion Artwork** (`src/rim/dominantColors.ts`, `src/components/MirroredArtBackdrop.tsx`, `src/components/MotionArtworkView.tsx`): extracts two dominant colors (`Hot`, `Deep`) and accent palette from covers via the allowlisted `/api/artwork` proxy, driving the rim shader, full-bleed mirrored backdrop, and animated motion artwork.
+1. **WebGL2 Rim Shader & Smart Styles** (`src/rim/rimShader.ts`, `src/rim/smartRimStyle.ts`): enhanced GLSL ES 3.00 port of Lumn's `Lumn.Rim.hlsl` with an incandescent inner edge highlight, OLED anti-banding dither, 10 styles (`Ambient`, `Aurora`, `Prism`, `Horizon Glow`, `Corner Halos`, `Orbit`, `Dual Orbit`, `Pulse`, `Side Curtains`, `Wave`), and automatic per-track style selection.
+2. **Hi-Res Album Art & Liquid Wave Backdrop** (`src/rim/dominantColors.ts`, `src/backdrop/mirroredArtShader.ts`, `src/components/MotionArtworkView.tsx`): fetches up to `2000x2000` Apple catalog covers, `1200x1200` YouTube Music art, and `maxresdefault` fallbacks, rendered at up to 2x HiDPI with WebGL2 mipmaps, Contrast Adaptive Sharpening, and 4 animated backdrop modes (`Liquid Wave`, `Aurora Silk`, `Beat Pulse`, `Studio Crisp`).
 3. **Real-Time Beat Sync** (`src/audio/beatDetector.ts`): Web Audio FFT bass onset detector with running median BPM estimation and drop-bloom envelope using browser tab/system audio (`getDisplayMedia`, never microphone).
-4. **Synced Verci Lyrics Overlay** (`src/components/VerciLyricsOverlay.tsx`, `src/lyrics/verciCatalog.ts`): fetches live LRC lyrics from `https://lrclib.net` and renders 13 animated typography, motion, and iOS-inspired styles across 7 fonts with Bluetooth delay sync nudges.
+4. **Synced Lyrics Overlay** (`src/components/VerciLyricsOverlay.tsx`, `src/lyrics/verciCatalog.ts`): fetches live LRC lyrics from `https://lrclib.net` and renders 17 animated styles across 4 families (`Aesthetic & Cinema`: Apple Glass, Cinema, Neon Aura, Vinyl Card; plus Kinetic Type, Motion Scenes, and iOS Screens) and 7 fonts with Bluetooth delay sync nudges.
 5. **Liquid-Glass YouTube Music Browser** (`src/components/LibraryPanel.tsx`): album-tinted frosted glass drawer with instant search + live autocomplete, direct `music.youtube.com` / YouTube URL resolution, curated mood mixes, Listen Again history, Now Playing spotlight, Quick Picks radio, Up Next queue with Shuffle/Repeat/Endless Autoplay, and Google-connected Liked Songs & Playlists.
 6. **Dual Control Layouts** (`src/App.tsx`, `src/components/MacSettingsPopover.tsx`): switch between horizontal bottom controls and a MacBook Lockscreen vertical liquid-glass control rail with a vertical volume capsule.
 7. **Secure Google OAuth 2.0 + PKCE BFF** (`server/oauth.ts`, `server/tokenStore.ts`):
@@ -30,8 +30,9 @@ Global shortcuts work whenever focus is not inside a text input or dropdown:
 | `M` | Open / close YouTube Music drawer |
 | `S` | Open / close TV-OS Settings popover |
 | `O` | Toggle horizontal controls vs. vertical MacBook Lockscreen rail |
-| `R` | Cycle WebGL2 Rim Light style (`Ambient`, `Orbit`, `Dual Orbit`, `Pulse`, `Side Curtains`, `Wave`, `Auto`) |
-| `Y` | Cycle Verci synced lyrics style across all 13 styles and `Auto` |
+| `R` | Cycle WebGL2 Rim Light style across all 10 styles and `Auto` |
+| `Y` | Cycle synced lyrics style across all 17 styles and `Auto` |
+| `B` | Cycle full-screen artwork animation (`Liquid Wave`, `Aurora Silk`, `Beat Pulse`, `Studio Crisp`) |
 | `F` | Toggle browser fullscreen |
 | `Esc` | Dismiss overlays in order: Volume → Settings → YouTube Music → Full-bleed artwork |
 
@@ -68,7 +69,7 @@ Global shortcuts work whenever focus is not inside a text input or dropdown:
    ```bash
    npm run dev
    ```
-   Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Search, mood mixes, radio suggestions, featured tracks, and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
+   Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Search, mood mixes, radio suggestions, and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
 
 ## Verification
 

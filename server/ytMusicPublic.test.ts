@@ -17,7 +17,7 @@ describe('Pure YouTube Music (music.youtube.com WEB_REMIX) parsers', () => {
     const upscaled = upscaleYtmThumb(
       'https://yt3.googleusercontent.com/abc123=w120-h120-l90-rj'
     );
-    expect(upscaled).toBe('https://yt3.googleusercontent.com/abc123=w544-h544-l90-rj');
+    expect(upscaled).toBe('https://yt3.googleusercontent.com/abc123=w1200-h1200-l95-rj');
     expect(isAllowedMediaUrl(upscaled)).toBe(true);
   });
 
@@ -67,7 +67,7 @@ describe('Pure YouTube Music (music.youtube.com WEB_REMIX) parsers', () => {
       artist: 'Sai Abhyankkar & Thamizh Aadhavan',
       album: 'FA FA FA (From "O.M: Operation Mole")',
       duration: 177,
-      artworkUrl: 'https://yt3.googleusercontent.com/test=w544-h544-l90-rj',
+      artworkUrl: 'https://yt3.googleusercontent.com/test=w1200-h1200-l95-rj',
     });
   });
 
@@ -106,7 +106,7 @@ describe('Pure YouTube Music (music.youtube.com WEB_REMIX) parsers', () => {
       artist: 'Sai Abhyankkar & Tippu',
       album: 'O.M',
       duration: 237,
-      artworkUrl: 'https://yt3.googleusercontent.com/veezha=w544-h544-l90-rj',
+      artworkUrl: 'https://yt3.googleusercontent.com/veezha=w1200-h1200-l95-rj',
     });
 
     const mockSug = {

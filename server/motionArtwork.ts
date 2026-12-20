@@ -303,7 +303,7 @@ async function lookupAppleCatalog(
   if (!best || best.score < 35) return null;
 
   const rawArt = best.song.attributes?.artwork?.url;
-  let artworkUrl = rawArt ? rawArt.replace('{w}', '1000').replace('{h}', '1000') : null;
+  let artworkUrl = rawArt ? rawArt.replace('{w}', '2000').replace('{h}', '2000') : null;
   let motionUrl: string | null = null;
   const albumName = best.song.attributes?.albumName ?? null;
 
@@ -342,7 +342,7 @@ async function lookupAppleCatalog(
       };
       const attrs = albumJson.data?.[0]?.attributes;
       if (attrs?.artwork?.url) {
-        artworkUrl = attrs.artwork.url.replace('{w}', '1000').replace('{h}', '1000');
+        artworkUrl = attrs.artwork.url.replace('{w}', '2000').replace('{h}', '2000');
       }
       const ev = attrs?.editorialVideo;
       const candidateVideo =
@@ -404,7 +404,7 @@ async function lookupItunesFallback(
 
     const best = ranked[0];
     if (!best || best.score < 35 || !best.item.artworkUrl100) return null;
-    const hiRes = best.item.artworkUrl100.replace(/\/\d+x\d+bb\./, '/1000x1000bb.');
+    const hiRes = best.item.artworkUrl100.replace(/\/\d+x\d+bb\./, '/2000x2000bb.');
     if (!isAllowedMediaUrl(hiRes)) return null;
 
     return {
