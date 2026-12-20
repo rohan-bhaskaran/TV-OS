@@ -10,6 +10,12 @@ import {
 import { extractYouTubeVideoId, findActiveLineIndex, parseLrc } from '../lyrics/lrcParser';
 import { edgeMaskAlpha, mirroredTileU } from '../backdrop/mirroredArtShader';
 import { chooseSmartBackdropStyle } from '../backdrop/smartBackdropStyle';
+import {
+  areFingerprintsVisuallyDuplicate,
+  computeArtworkFingerprint,
+  deduplicateByFingerprints,
+  toArtworkThumbUrl,
+} from '../backdrop/artworkDedupe';
 import { MusicSyncClock } from '../audio/musicSyncClock';
 import { chooseSmartRimStyle } from './smartRimStyle';
 import type { RgbTuple, RimPalette, Track } from '../types';
@@ -308,5 +314,73 @@ describe('Smart studio Artwork FX selector', () => {
         bpm: 134,
       }).style
     ).toBe('prism_glass');
+  });
+});
+
+describe('Perceptual cross-site artwork deduplication', () => {
+  const makePatternRgba = (fn: (x: number, y: number) => [number, number, number]) => {
+    const buf = new Uint8ClampedArray(9 * 8 * 4);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 9; x++) {
+        const [r, g, b] = fn(x, y);
+        const idx = (y * 9 + x) * 4;
+        buf[idx] = Math.max(0, Math.min(255, Math.round(r)));
+        buf[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+        buf[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+        buf[idx + 3] = 255;
+      }
+    }
+    return buf;
+  };
+
+  it('rewrites high-res artwork URLs to tiny fast thumbnails across hosts', () => {
+    expect(
+      toArtworkThumbUrl('https://is1-ssl.mzstatic.com/image/thumb/x/2000x2000bb.jpg')
+    ).toBe('https://is1-ssl.mzstatic.com/image/thumb/x/64x64bb.jpg');
+    expect(
+      toArtworkThumbUrl('https://yt3.googleusercontent.com/abc=w1200-h1200-l95-rj')
+    ).toBe('https://yt3.googleusercontent.com/abc=w64-h64-l80-rj');
+    expect(
+      toArtworkThumbUrl('https://coverartarchive.org/release/abc/front-1200')
+    ).toBe('https://coverartarchive.org/release/abc/front-250');
+    expect(
+      toArtworkThumbUrl('https://i.ytimg.com/vi/J7p4bzqLvCw/maxresdefault.jpg')
+    ).toBe('https://i.ytimg.com/vi/J7p4bzqLvCw/mqdefault.jpg');
+  });
+
+  it('collapses 3 visually duplicate sites into 1 while keeping distinct artworks and recolored variants', () => {
+    const baseCover = makePatternRgba((x, y) => [20 + x * 24, 30 + y * 22, 180 - x * 12]);
+    // Slight JPEG/color-profile shift simulating YouTube Music & Cover Art Archive copies
+    const ytmCopy = makePatternRgba((x, y) => [25 + x * 23, 34 + y * 21, 174 - x * 11]);
+    const caaCopy = makePatternRgba((x, y) => [17 + x * 24, 28 + y * 22, 184 - x * 12]);
+    // Different artwork composition (e.g. Deluxe edition)
+    const deluxeCover = makePatternRgba((x, y) => [230 - x * 25, 220 - y * 24, 30 + y * 20]);
+    // Same structure but drastically recolored edition (should stay distinct!)
+    const recoloredCover = makePatternRgba((x, y) => [180 - x * 12, 20 + x * 24, 30 + y * 22]);
+
+    const fpBase = computeArtworkFingerprint(baseCover);
+    const fpYtm = computeArtworkFingerprint(ytmCopy);
+    const fpCaa = computeArtworkFingerprint(caaCopy);
+    const fpDeluxe = computeArtworkFingerprint(deluxeCover);
+    const fpRecolor = computeArtworkFingerprint(recoloredCover);
+
+    expect(areFingerprintsVisuallyDuplicate(fpBase, fpYtm)).toBe(true);
+    expect(areFingerprintsVisuallyDuplicate(fpBase, fpCaa)).toBe(true);
+    expect(areFingerprintsVisuallyDuplicate(fpBase, fpDeluxe)).toBe(false);
+    expect(areFingerprintsVisuallyDuplicate(fpBase, fpRecolor)).toBe(false);
+
+    const candidates = [
+      { url: 'https://a.example/1', source: 'apple' as const, label: 'Apple Music' },
+      { url: 'https://b.example/2', source: 'ytmusic' as const, label: 'YouTube Music' },
+      { url: 'https://c.example/3', source: 'coverartarchive' as const, label: 'Cover Art Archive' },
+      { url: 'https://d.example/4', source: 'itunes' as const, label: 'Edition · Deluxe' },
+      { url: 'https://e.example/5', source: 'youtube_still' as const, label: 'YouTube Video Frame' },
+    ];
+    const kept = deduplicateByFingerprints(candidates, [fpBase, fpYtm, fpCaa, fpDeluxe, fpRecolor]);
+    expect(kept.map((c) => c.label)).toEqual([
+      'Apple Music',
+      'Edition · Deluxe',
+      'YouTube Video Frame',
+    ]);
   });
 });

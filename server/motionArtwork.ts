@@ -75,6 +75,14 @@ export function artworkAssetKey(rawUrl: string): string {
     if (host.endsWith('.mzstatic.com')) {
       // Strip trailing size segment (/2000x2000bb.jpg or /2000x2000.jpg) and shard number
       const base = u.pathname.replace(/\/[^/]+$/, '').toLowerCase();
+      // Catch identical studio catalog asset IDs uploaded under different UUID folders (e.g. Clean/Explicit)
+      const assetFile = base.split('/').pop() || '';
+      if (
+        /^[a-z0-9_-]{8,}\.(?:rgb\.)?(?:jpe?g|png|tif)$/i.test(assetFile) &&
+        !/^(?:source|cover|image|artwork|front)\./i.test(assetFile)
+      ) {
+        return `mzid:${assetFile}`;
+      }
       return `mz:${base}`;
     }
     if (host.endsWith('googleusercontent.com') || host.endsWith('ggpht.com')) {

@@ -53,14 +53,17 @@ describe('Motion artwork & catalog matcher', () => {
   it('deduplicates Apple/iTunes CDN shards while keeping distinct multi-source covers', () => {
     const apple = 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/20UM1IM11629.rgb.jpg/2000x2000.jpg';
     const itunesSame = 'https://is2-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/20UM1IM11629.rgb.jpg/2000x2000bb.jpg';
+    const itunesSameAssetDiffFolder = 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/7d/e7/44/20UM1IM11629.rgb.jpg/2000x2000bb.jpg';
     const itunesDeluxe = 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/20UMGIM12176.rgb.jpg/2000x2000bb.jpg';
     const ytm = 'https://yt3.googleusercontent.com/cover123=w1200-h1200-l95-rj';
     const caa = 'https://coverartarchive.org/release/87bc8a40-1073-43b4-8cd0-80c74cee2110/front-1200';
 
     expect(artworkAssetKey(apple)).toBe(artworkAssetKey(itunesSame));
+    expect(artworkAssetKey(apple)).toBe(artworkAssetKey(itunesSameAssetDiffFolder));
     const ranked = deduplicateAndRankArtworks([
       { url: apple, source: 'apple', label: 'Apple Music' },
       { url: itunesSame, source: 'itunes', label: 'iTunes Master' },
+      { url: itunesSameAssetDiffFolder, source: 'itunes', label: 'Edition · Clean' },
       { url: ytm, source: 'ytmusic', label: 'YouTube Music' },
       { url: caa, source: 'coverartarchive', label: 'Cover Art Archive' },
       { url: itunesDeluxe, source: 'itunes', label: 'Edition · Deluxe' },

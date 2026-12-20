@@ -49,6 +49,7 @@ import {
   BACKDROP_STYLE_ORDER,
   chooseSmartBackdropStyle,
 } from './backdrop/smartBackdropStyle';
+import { deduplicateArtworksVisually } from './backdrop/artworkDedupe';
 import { chooseSmartLyricsStyle, VERCI_STYLES, VERCI_STYLE_LABELS } from './lyrics/verciCatalog';
 import { BeatDetector } from './audio/beatDetector';
 
@@ -131,6 +132,7 @@ export function App() {
   const [playerError, setPlayerError] = useState<string | null>(null);
 
   const [catalogArt, setCatalogArt] = useState<CatalogArtwork | null>(null);
+  const [distinctArtworks, setDistinctArtworks] = useState<ArtworkCandidate[] | null>(null);
   const [artworkIndex, setArtworkIndex] = useState(0);
   const [hasMotionVideo, setHasMotionVideo] = useState(false);
   const [palette, setPalette] = useState<RimPalette>(FALLBACK_PALETTE);
@@ -247,7 +249,7 @@ export function App() {
     };
   }, [currentTrack]);
 
-  const artworkCandidates: ArtworkCandidate[] = useMemo(() => {
+  const rawArtworkCandidates: ArtworkCandidate[] = useMemo(() => {
     if (!currentTrack) return [];
     const base: ArtworkCandidate[] =
       catalogArt?.artworks && catalogArt.artworks.length > 0
@@ -266,6 +268,27 @@ export function App() {
     }
     return base;
   }, [currentTrack, catalogArt]);
+
+  // Collapse visually identical covers across sites in the background using tiny thumbnails
+  useEffect(() => {
+    setDistinctArtworks(null);
+    if (rawArtworkCandidates.length <= 1) return;
+
+    const controller = new AbortController();
+    void deduplicateArtworksVisually(rawArtworkCandidates, controller.signal).then((deduped) => {
+      if (controller.signal.aborted) return;
+      setDistinctArtworks(deduped);
+      setArtworkIndex((prevIdx) => {
+        if (prevIdx <= 0) return 0;
+        const prevUrl = rawArtworkCandidates[prevIdx % rawArtworkCandidates.length]?.url;
+        const keptIdx = prevUrl ? deduped.findIndex((c) => c.url === prevUrl) : -1;
+        return keptIdx >= 0 ? keptIdx : 0;
+      });
+    });
+    return () => controller.abort();
+  }, [rawArtworkCandidates]);
+
+  const artworkCandidates = distinctArtworks ?? rawArtworkCandidates;
 
   const safeArtworkIndex =
     artworkCandidates.length > 0 ? artworkIndex % artworkCandidates.length : 0;
