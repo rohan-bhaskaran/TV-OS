@@ -57,6 +57,7 @@ import { rgbToHex, rgbToHsv } from '../rim/dominantColors';
 
 interface VerciLyricsOverlayProps {
   visible: boolean;
+  compact?: boolean;
   loading: boolean;
   lyrics: LyricsResult | null;
   track: Track;
@@ -1259,6 +1260,7 @@ const VISUAL_ATTACK_LEAD_SEC = 0.12;
 
 export function VerciLyricsOverlay({
   visible,
+  compact = false,
   loading,
   lyrics,
   track,
@@ -1276,6 +1278,7 @@ export function VerciLyricsOverlay({
   syncOffset,
   getPlaybackTime,
 }: VerciLyricsOverlayProps) {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const timedLines = useMemo(() => {
     if (!lyrics?.syncedLyrics) return [];
     return buildTimedLines(parseLrc(lyrics.syncedLyrics), duration || track.duration);
@@ -1309,10 +1312,12 @@ export function VerciLyricsOverlay({
 
   useEffect(() => {
     if (!visible || !isPlaying) return;
+    const view = overlayRef.current?.ownerDocument.defaultView ?? window;
     let rafId = 0;
 
-    const tick = (nowMs: number) => {
-      rafId = window.requestAnimationFrame(tick);
+    const tick = () => {
+      rafId = view.requestAnimationFrame(tick);
+      const nowMs = performance.now();
 
       const live = getPlaybackTimeRef.current?.();
       if (typeof live === 'number' && Number.isFinite(live)) {
@@ -1343,8 +1348,8 @@ export function VerciLyricsOverlay({
       }
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    rafId = view.requestAnimationFrame(tick);
+    return () => view.cancelAnimationFrame(rafId);
   }, [visible, isPlaying, timedLines, syncOffset, needsContinuousProgress]);
 
   const lyricState = useMemo(
@@ -1473,7 +1478,8 @@ export function VerciLyricsOverlay({
 
   return (
     <div
-      className={`verci-overlay style-${style}`}
+      ref={overlayRef}
+      className={`verci-overlay style-${style}${compact ? ' is-compact-lyrics' : ''}`}
       aria-live="polite"
       aria-label="Synced lyrics overlay"
       style={
@@ -1489,6 +1495,10 @@ export function VerciLyricsOverlay({
       <div className="verci-scale-frame" style={{ transform: `scale(${clampedScale})` }}>
         {renderStyleScene()}
       </div>
+      {compact && !lyricState.waitingForLyrics && lyricState.activeLine &&
+        (style === 'branches' || style === 'web' || style === 'constellation') && (
+        <p className="verci-compact-caption">{lyricState.activeLine.text}</p>
+      )}
     </div>
   );
 }

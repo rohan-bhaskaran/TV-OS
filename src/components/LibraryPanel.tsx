@@ -26,6 +26,8 @@ import { LumnSwitch } from './glass/LumnSwitch';
 
 interface LibraryPanelProps {
   open: boolean;
+  tab: LibraryTab;
+  onTabChange: (tab: LibraryTab) => void;
   auth: AuthStatus;
   currentTrack: Track;
   isPlaying: boolean;
@@ -50,7 +52,7 @@ interface LibraryPanelProps {
   onClose: () => void;
 }
 
-type Tab = 'home' | 'queue' | 'liked' | 'playlists' | 'search';
+export type LibraryTab = 'home' | 'queue' | 'liked' | 'playlists' | 'search';
 
 const MOOD_CHIPS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'for_you', label: 'For You' },
@@ -74,6 +76,8 @@ function formatDuration(sec: number): string {
 
 export function LibraryPanel({
   open,
+  tab,
+  onTabChange: setTab,
   auth,
   currentTrack,
   isPlaying,
@@ -97,7 +101,6 @@ export function LibraryPanel({
   onLogout,
   onClose,
 }: LibraryPanelProps) {
-  const [tab, setTab] = useState<Tab>('home');
   const [activeMood, setActiveMood] = useState<string>('for_you');
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
   const [moodLoading, setMoodLoading] = useState(false);
