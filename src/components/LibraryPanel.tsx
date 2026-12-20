@@ -947,9 +947,10 @@ export function LibraryPanel({
                   type="button"
                   className={`ytm-mode-btn ${shuffleEnabled ? 'is-active' : ''}`}
                   onClick={onToggleShuffle}
+                  title="Shuffle different related YouTube Music tracks"
                 >
                   <Shuffle size={13} />
-                  <span>Shuffle</span>
+                  <span>{shuffleEnabled ? 'Shuffle · Related' : 'Shuffle'}</span>
                 </button>
                 <button
                   type="button"

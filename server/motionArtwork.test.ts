@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  artworkAssetKey,
   cleanTrackTitle,
+  deduplicateAndRankArtworks,
   isAllowedMediaUrl,
   parseMasterPlaylist,
   parseMediaPlaylist,
@@ -42,8 +44,33 @@ describe('Motion artwork & catalog matcher', () => {
     expect(isAllowedMediaUrl('https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg')).toBe(true);
     expect(isAllowedMediaUrl('https://mvod.itunes.apple.com/itunes-assets/video.m3u8')).toBe(true);
     expect(isAllowedMediaUrl('https://i.ytimg.com/vi/ApXoWvfEYVU/hqdefault.jpg')).toBe(true);
+    expect(isAllowedMediaUrl('https://coverartarchive.org/release/abc/front-1200')).toBe(true);
+    expect(isAllowedMediaUrl('https://ia803202.us.archive.org/30/items/mbid/thumb1200.jpg')).toBe(true);
     expect(isAllowedMediaUrl('http://is1-ssl.mzstatic.com/insecure.jpg')).toBe(false);
     expect(isAllowedMediaUrl('https://evil.example.com/ssrf.jpg')).toBe(false);
+  });
+
+  it('deduplicates Apple/iTunes CDN shards while keeping distinct multi-source covers', () => {
+    const apple = 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/20UM1IM11629.rgb.jpg/2000x2000.jpg';
+    const itunesSame = 'https://is2-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/20UM1IM11629.rgb.jpg/2000x2000bb.jpg';
+    const itunesDeluxe = 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/20UMGIM12176.rgb.jpg/2000x2000bb.jpg';
+    const ytm = 'https://yt3.googleusercontent.com/cover123=w1200-h1200-l95-rj';
+    const caa = 'https://coverartarchive.org/release/87bc8a40-1073-43b4-8cd0-80c74cee2110/front-1200';
+
+    expect(artworkAssetKey(apple)).toBe(artworkAssetKey(itunesSame));
+    const ranked = deduplicateAndRankArtworks([
+      { url: apple, source: 'apple', label: 'Apple Music' },
+      { url: itunesSame, source: 'itunes', label: 'iTunes Master' },
+      { url: ytm, source: 'ytmusic', label: 'YouTube Music' },
+      { url: caa, source: 'coverartarchive', label: 'Cover Art Archive' },
+      { url: itunesDeluxe, source: 'itunes', label: 'Edition · Deluxe' },
+    ]);
+    expect(ranked.map((r) => r.label)).toEqual([
+      'Apple Music',
+      'YouTube Music',
+      'Cover Art Archive',
+      'Edition · Deluxe',
+    ]);
   });
 
   it('parses HLS master playlists and prefers universal avc1 H.264 variants', () => {

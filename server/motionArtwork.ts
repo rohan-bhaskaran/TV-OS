@@ -8,11 +8,18 @@
  *    init + CMAF segments into a standard MP4 for zero-dependency cross-browser <video> playback
  */
 
+export interface ArtworkCandidate {
+  url: string;
+  source: 'apple' | 'itunes' | 'ytmusic' | 'coverartarchive' | 'youtube_still';
+  label: string;
+}
+
 export interface CatalogArtworkResult {
   artworkUrl: string | null;
   motionUrl: string | null;
   albumName: string | null;
   source: 'apple' | 'fallback';
+  artworks: ArtworkCandidate[];
 }
 
 export interface HlsVariant {
@@ -40,6 +47,7 @@ const ALLOWED_STATIC_HOSTS = new Set([
   'yt3.googleusercontent.com',
   'yt3.ggpht.com',
   'mvod.itunes.apple.com',
+  'coverartarchive.org',
 ]);
 
 export function isAllowedMediaUrl(rawUrl: string): boolean {
@@ -55,7 +63,40 @@ export function isAllowedMediaUrl(rawUrl: string): boolean {
   if (/^is\d+-ssl\.mzstatic\.com$/.test(host)) return true;
   if (/^[a-z0-9-]+\.mzstatic\.com$/.test(host)) return true;
   if (/^[a-z0-9-]+\.itunes\.apple\.com$/.test(host)) return true;
+  if (/^(?:[a-z0-9-]+\.)*archive\.org$/.test(host)) return true;
   return false;
+}
+
+/** Normalizes artwork URLs to detect duplicate Apple/iTunes/YTM image assets across CDN shards. */
+export function artworkAssetKey(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    if (host.endsWith('.mzstatic.com')) {
+      // Strip trailing size segment (/2000x2000bb.jpg or /2000x2000.jpg) and shard number
+      const base = u.pathname.replace(/\/[^/]+$/, '').toLowerCase();
+      return `mz:${base}`;
+    }
+    if (host.endsWith('googleusercontent.com') || host.endsWith('ggpht.com')) {
+      return `ytm:${u.pathname.replace(/=w\d+-h\d+.*$/i, '')}`;
+    }
+    return `${host}${u.pathname}`.toLowerCase();
+  } catch {
+    return rawUrl.toLowerCase();
+  }
+}
+
+export function deduplicateAndRankArtworks(candidates: ArtworkCandidate[]): ArtworkCandidate[] {
+  const seen = new Set<string>();
+  const out: ArtworkCandidate[] = [];
+  for (const c of candidates) {
+    if (!c.url || !isAllowedMediaUrl(c.url)) continue;
+    const key = artworkAssetKey(c.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
 }
 
 /** Strips common YouTube video suffixes like "(Official Music Video)" or "[Lyrics]". */
@@ -361,24 +402,33 @@ async function lookupAppleCatalog(
     motionUrl,
     albumName,
     source: 'apple',
+    artworks:
+      artworkUrl && isAllowedMediaUrl(artworkUrl)
+        ? [{ url: artworkUrl, source: 'apple', label: 'Apple Music' }]
+        : [],
   };
 }
 
-async function lookupItunesFallback(
+interface ItunesMultiResult {
+  albumName: string | null;
+  artworks: ArtworkCandidate[];
+}
+
+async function lookupItunesArtworks(
   track: string,
   artist: string,
   album = ''
-): Promise<CatalogArtworkResult | null> {
+): Promise<ItunesMultiResult> {
   try {
     const term = `${artist} ${cleanTrackTitle(track)} ${album && album !== 'YouTube Music' && album !== 'Liked Music' ? album : ''}`.trim();
     const url = new URL('https://itunes.apple.com/search');
     url.searchParams.set('term', term);
     url.searchParams.set('media', 'music');
     url.searchParams.set('entity', 'song');
-    url.searchParams.set('limit', '8');
+    url.searchParams.set('limit', '10');
 
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
-    if (!res.ok) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(2600) });
+    if (!res.ok) return { albumName: null, artworks: [] };
     const data = (await res.json()) as {
       results?: Array<{
         trackName?: string;
@@ -400,18 +450,108 @@ async function lookupItunesFallback(
           item.collectionName ?? ''
         ),
       }))
+      .filter((r) => r.score >= 42 && Boolean(r.item.artworkUrl100))
       .sort((a, b) => b.score - a.score);
 
-    const best = ranked[0];
-    if (!best || best.score < 35 || !best.item.artworkUrl100) return null;
-    const hiRes = best.item.artworkUrl100.replace(/\/\d+x\d+bb\./, '/2000x2000bb.');
-    if (!isAllowedMediaUrl(hiRes)) return null;
+    const seen = new Set<string>();
+    const artworks: ArtworkCandidate[] = [];
+    for (const r of ranked) {
+      const hiRes = r.item.artworkUrl100!.replace(/\/\d+x\d+bb\./, '/2000x2000bb.');
+      if (!isAllowedMediaUrl(hiRes)) continue;
+      const key = artworkAssetKey(hiRes);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const col = (r.item.collectionName || '').trim();
+      const shortCol = col.length > 26 ? `${col.slice(0, 24)}…` : col;
+      artworks.push({
+        url: hiRes,
+        source: 'itunes',
+        label: artworks.length === 0 ? 'iTunes Master' : shortCol ? `Edition · ${shortCol}` : 'iTunes Edition',
+      });
+      if (artworks.length >= 3) break;
+    }
 
     return {
-      artworkUrl: hiRes,
-      motionUrl: null,
-      albumName: best.item.collectionName ?? null,
-      source: 'apple',
+      albumName: ranked[0]?.item.collectionName ?? null,
+      artworks,
+    };
+  } catch {
+    return { albumName: null, artworks: [] };
+  }
+}
+
+async function lookupCoverArtArchive(
+  track: string,
+  artist: string,
+  album = ''
+): Promise<ArtworkCandidate | null> {
+  try {
+    const cleanTitle = cleanTrackTitle(track);
+    const hasRealAlbum =
+      Boolean(album) && album !== 'YouTube Music' && album !== 'Liked Music' && album.length >= 2;
+    const queryParts: string[] = [];
+    if (hasRealAlbum) {
+      queryParts.push(`release:"${album.replace(/"/g, '')}"`);
+    } else if (cleanTitle) {
+      queryParts.push(`release:"${cleanTitle.replace(/"/g, '')}"`);
+    }
+    if (artist && artist !== 'YouTube Music') {
+      queryParts.push(`artist:"${artist.replace(/"/g, '')}"`);
+    }
+    if (queryParts.length === 0) return null;
+
+    const mbUrl = new URL('https://musicbrainz.org/ws/2/release/');
+    mbUrl.searchParams.set('query', queryParts.join(' AND '));
+    mbUrl.searchParams.set('fmt', 'json');
+    mbUrl.searchParams.set('limit', '3');
+
+    const mbRes = await fetch(mbUrl, {
+      headers: { 'User-Agent': 'LumnYTMusic/1.0 (+http://localhost)' },
+      signal: AbortSignal.timeout(1900),
+    });
+    if (!mbRes.ok) return null;
+    const mbJson = (await mbRes.json()) as {
+      releases?: Array<{ id?: string; score?: number }>;
+    };
+    const topRelease = (mbJson.releases ?? []).find(
+      (r) => typeof r.id === 'string' && (r.score ?? 0) >= 82
+    );
+    if (!topRelease?.id) return null;
+
+    const caaUrl = `https://coverartarchive.org/release/${encodeURIComponent(topRelease.id)}/front-1200`;
+    const headRes = await fetch(caaUrl, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(1800),
+    });
+    if (!headRes.ok) return null;
+    const ct = headRes.headers.get('content-type') || '';
+    if (!ct.startsWith('image/')) return null;
+
+    return {
+      url: caaUrl,
+      source: 'coverartarchive',
+      label: 'Cover Art Archive',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function probeYouTubeMaxres(videoId = '', ytArtworkUrl = ''): Promise<ArtworkCandidate | null> {
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+  const maxresUrl = `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
+  if (ytArtworkUrl && artworkAssetKey(ytArtworkUrl) === artworkAssetKey(maxresUrl)) return null;
+  try {
+    const res = await fetch(maxresUrl, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!res.ok) return null;
+    if (!(res.headers.get('content-type') || '').startsWith('image/')) return null;
+    return {
+      url: maxresUrl,
+      source: 'youtube_still',
+      label: 'YouTube Video Frame',
     };
   } catch {
     return null;
@@ -421,33 +561,77 @@ async function lookupItunesFallback(
 export async function resolveCatalogArtwork(
   track: string,
   artist: string,
-  album = ''
+  album = '',
+  videoId = '',
+  ytArtworkUrl = ''
 ): Promise<CatalogArtworkResult> {
-  const key = `${normalizeText(cleanTrackTitle(track))}|${normalizeText(artist)}|${normalizeText(album)}`;
+  const key = `${normalizeText(cleanTrackTitle(track))}|${normalizeText(artist)}|${normalizeText(album)}|${videoId}`;
   const cached = catalogCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
   }
 
-  let result: CatalogArtworkResult | null = null;
-  try {
-    result = await lookupAppleCatalog(track, artist, album);
-  } catch {
-    result = null;
+  // Query all artwork sources concurrently with bounded timeouts so playback never stalls
+  const [appleRes, itunesRes, caaRes, ytStillRes] = await Promise.allSettled([
+    lookupAppleCatalog(track, artist, album),
+    lookupItunesArtworks(track, artist, album),
+    lookupCoverArtArchive(track, artist, album),
+    probeYouTubeMaxres(videoId, ytArtworkUrl),
+  ]);
+
+  const apple = appleRes.status === 'fulfilled' ? appleRes.value : null;
+  const itunes =
+    itunesRes.status === 'fulfilled' ? itunesRes.value : { albumName: null, artworks: [] };
+  const caa = caaRes.status === 'fulfilled' ? caaRes.value : null;
+  const ytStill = ytStillRes.status === 'fulfilled' ? ytStillRes.value : null;
+
+  const isYtmSquare =
+    Boolean(ytArtworkUrl) &&
+    (ytArtworkUrl.includes('yt3.googleusercontent.com') ||
+      ytArtworkUrl.includes('lh3.googleusercontent.com'));
+
+  // Studio-quality priority order:
+  // 1. Apple Music 2000px master  2. Primary iTunes 2000px  3. YouTube Music 1200px square
+  // 4. Cover Art Archive 1200px   5. Alternate iTunes editions  6. YouTube video still
+  const rawList: ArtworkCandidate[] = [];
+  if (apple?.artworkUrl) {
+    rawList.push({ url: apple.artworkUrl, source: 'apple', label: 'Apple Music' });
+  }
+  if (itunes.artworks[0]) {
+    rawList.push(itunes.artworks[0]);
+  }
+  if (ytArtworkUrl && isAllowedMediaUrl(ytArtworkUrl)) {
+    rawList.push({
+      url: ytArtworkUrl,
+      source: isYtmSquare ? 'ytmusic' : 'youtube_still',
+      label: isYtmSquare ? 'YouTube Music' : 'YouTube Cover',
+    });
+  }
+  if (caa) {
+    rawList.push(caa);
+  }
+  for (const alt of itunes.artworks.slice(1)) {
+    rawList.push(alt);
+  }
+  if (ytStill) {
+    rawList.push(ytStill);
   }
 
-  if (!result?.artworkUrl) {
-    const fallback = await lookupItunesFallback(track, artist, album);
-    if (fallback) result = fallback;
-  }
+  const artworks = deduplicateAndRankArtworks(rawList);
+  const bestDefault = artworks[0]?.url ?? null;
 
-  const finalResult: CatalogArtworkResult = result ?? {
-    artworkUrl: null,
-    motionUrl: null,
-    albumName: null,
-    source: 'fallback',
+  const finalResult: CatalogArtworkResult = {
+    artworkUrl: bestDefault,
+    motionUrl: apple?.motionUrl ?? null,
+    albumName: apple?.albumName ?? itunes.albumName ?? null,
+    source: apple?.artworkUrl || itunes.artworks.length > 0 ? 'apple' : 'fallback',
+    artworks,
   };
 
+  if (catalogCache.size >= 120) {
+    const oldest = catalogCache.keys().next().value;
+    if (oldest) catalogCache.delete(oldest);
+  }
   catalogCache.set(key, {
     value: finalResult,
     expiresAt: Date.now() + 6 * 60 * 60 * 1000,

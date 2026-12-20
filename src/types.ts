@@ -125,11 +125,18 @@ export interface Track {
   preferArtwork?: boolean;
 }
 
+export interface ArtworkCandidate {
+  url: string;
+  source: 'apple' | 'itunes' | 'ytmusic' | 'coverartarchive' | 'youtube_still';
+  label: string;
+}
+
 export interface CatalogArtwork {
   artworkUrl: string | null;
   motionUrl: string | null;
   albumName: string | null;
   source: 'apple' | 'fallback';
+  artworks?: ArtworkCandidate[];
 }
 
 export interface Playlist {

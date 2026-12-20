@@ -27,6 +27,7 @@ import {
 import {
   fetchYouTubeMusicAutocomplete,
   fetchYouTubeMusicRadio,
+  fetchYouTubeMusicRelatedShuffle,
   MOOD_QUERIES,
   searchYouTubeMusicSongs,
 } from './ytMusicPublic.js';
@@ -494,6 +495,24 @@ app.get('/api/ytmusic/suggestions', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/api/ytmusic/shuffle', async (req: Request, res: Response) => {
+  const videoId = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+  const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+  const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
+  const excludeRaw = typeof req.query.exclude === 'string' ? req.query.exclude : '';
+  const excludeIds = excludeRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 60);
+  try {
+    const tracks = await fetchYouTubeMusicRelatedShuffle(videoId, title, artist, excludeIds, 18);
+    res.json({ tracks });
+  } catch {
+    res.json({ tracks: [] });
+  }
+});
+
 app.get('/api/ytmusic/explore', async (req: Request, res: Response) => {
   const moodRaw = typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
   const query = MOOD_QUERIES[moodRaw] || MOOD_QUERIES.trending;
@@ -691,15 +710,23 @@ app.get('/api/artwork/catalog', async (req: Request, res: Response) => {
   const track = typeof req.query.track === 'string' ? req.query.track.trim() : '';
   const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
   const album = typeof req.query.album === 'string' ? req.query.album.trim() : '';
+  const videoId = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+  const ytArt = typeof req.query.ytArt === 'string' ? req.query.ytArt.trim() : '';
   if (!track) {
     res.status(400).json({ error: 'missing_track' });
     return;
   }
   try {
-    const data = await resolveCatalogArtwork(track, artist, album);
+    const data = await resolveCatalogArtwork(track, artist, album, videoId, ytArt);
     res.json(data);
   } catch {
-    res.json({ artworkUrl: null, motionUrl: null, albumName: null, source: 'fallback' });
+    res.json({
+      artworkUrl: null,
+      motionUrl: null,
+      albumName: null,
+      source: 'fallback',
+      artworks: [],
+    });
   }
 });
 
@@ -745,6 +772,10 @@ app.get('/api/artwork', async (req: Request, res: Response) => {
     }
     if (!imgRes.ok) {
       res.status(imgRes.status).end();
+      return;
+    }
+    if (imgRes.url && !isAllowedMediaUrl(imgRes.url)) {
+      res.status(403).end();
       return;
     }
     const contentType = imgRes.headers.get('content-type') || 'image/jpeg';

@@ -1,5 +1,15 @@
 import { useEffect, useRef } from 'react';
-import { Activity, Check, ChevronsUpDown, Minus, Monitor, Plus, RotateCcw } from 'lucide-react';
+import {
+  Activity,
+  Check,
+  ChevronsUpDown,
+  Minus,
+  Monitor,
+  Plus,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
   type AnimationMode,
@@ -43,6 +53,10 @@ interface MacSettingsPopoverProps {
   audioSyncError: string | null;
   bpm: number | null;
   hasMotionVideo: boolean;
+  volume: number;
+  muted: boolean;
+  onChangeVolume: (vol: number) => void;
+  onToggleMute: () => void;
   onChange: (patch: Partial<LumnSettings>) => void;
   onSelectRimStyle: (style: RimStyle | 'auto') => void;
   onSelectBackdropStyle: (style: BackdropStyle | 'auto') => void;
@@ -70,6 +84,10 @@ export function MacSettingsPopover({
   audioSyncError,
   bpm,
   hasMotionVideo,
+  volume,
+  muted,
+  onChangeVolume,
+  onToggleMute,
   onChange,
   onSelectRimStyle,
   onSelectBackdropStyle,
@@ -550,6 +568,34 @@ export function MacSettingsPopover({
             checked={settings.showOverFullscreen}
             onChange={(showOverFullscreen) => onChange({ showOverFullscreen })}
             ariaLabel="Show rim in fullscreen"
+          />
+        </div>
+
+        <div className="mac-slider-block">
+          <div className="mac-row">
+            <span className="mac-label">Volume</span>
+            <div className="mac-volume-inline">
+              <button
+                type="button"
+                className="mac-mute-btn"
+                onClick={onToggleMute}
+                aria-label={muted ? 'Unmute' : 'Mute'}
+                title={muted ? 'Unmute' : 'Mute'}
+              >
+                {muted || volume === 0 ? <VolumeX size={12} /> : <Volume2 size={12} />}
+              </button>
+              <span className="mac-value">{muted ? '0%' : `${volume}%`}</span>
+            </div>
+          </div>
+          <GlassHoverSlider
+            value={muted ? 0 : volume}
+            min={0}
+            max={100}
+            step={1}
+            ariaLabel="Volume"
+            accentColor="var(--apple-blue)"
+            compact
+            onChange={onChangeVolume}
           />
         </div>
 

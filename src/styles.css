@@ -309,23 +309,35 @@ body,
   position: fixed;
   left: 38px;
   top: 50%;
-  transform: translateY(-50%);
   z-index: 32;
   display: flex;
   align-items: center;
   gap: 14px;
-  animation: railSlideIn 0.28s var(--spring);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  filter: blur(8px);
+  transform: translate3d(clamp(120px, 34vw, 440px), calc(34vh - 50%), 0) scale(0.76);
+  transform-origin: left center;
+  transition:
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.36s ease,
+    visibility 0s linear 0.56s;
+  will-change: transform, opacity;
 }
 
-@keyframes railSlideIn {
-  from {
-    opacity: 0;
-    transform: translate(-12px, -50%);
-  }
-  to {
-    opacity: 1;
-    transform: translate(0, -50%);
-  }
+.mac-lockscreen-rail.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  filter: blur(0px);
+  transform: translate3d(0, -50%, 0) scale(1);
+  transition:
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.36s ease,
+    visibility 0s linear 0s;
 }
 
 .mac-rail-col {
@@ -337,6 +349,16 @@ body,
 
 .mac-rail-aux {
   gap: 14px;
+  opacity: 0;
+  transform: translate3d(-10px, 14px, 0) scale(0.92);
+  transition:
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.04s,
+    opacity 0.32s ease 0.04s;
+}
+
+.mac-lockscreen-rail.is-visible .mac-rail-aux {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 /* Tall vertical liquid-glass capsule volume slider matching MacBook lockscreen */
@@ -714,6 +736,41 @@ body,
   text-overflow: ellipsis;
 }
 
+.mac-transport-wrap {
+  display: flex;
+  justify-content: center;
+  max-height: 76px;
+  opacity: 1;
+  visibility: visible;
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    max-height 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.32s ease,
+    filter 0.32s ease,
+    visibility 0s linear 0s;
+  will-change: transform, opacity;
+}
+
+.mac-transport-wrap.is-docked-side {
+  max-height: 0;
+  margin-top: -15px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  filter: blur(8px);
+  transform: translate3d(clamp(-320px, -26vw, -120px), -14vh, 0) scale(0.76);
+  transition:
+    max-height 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease,
+    filter 0.3s ease,
+    visibility 0s linear 0.48s;
+}
+
 .mac-transport {
   display: flex;
   align-items: center;
@@ -805,25 +862,28 @@ body,
   border-color: rgba(255, 255, 255, 0.36);
 }
 
-.mac-volume-anchor {
-  position: relative;
-}
-
-.mac-volume-popover {
-  position: absolute;
-  bottom: 52px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 184px;
-  padding: 10px 14px;
-  border-radius: 999px;
-  display: flex;
+.mac-volume-inline {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
-.mac-volume-slider-wrap {
-  flex: 1;
+.mac-mute-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mac-mute-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 /* ---------- Narrow Vertical Liquid-Glass macOS Settings Popover ---------- */

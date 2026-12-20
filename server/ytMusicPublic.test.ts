@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanPublicArtist,
+  extractYtmRelatedBrowseId,
   parseClockDuration,
   parseYtmRadioTracks,
   parseYtmSearchTracks,
   parseYtmSuggestions,
+  shuffleTracksWithVariety,
   upscaleYtmThumb,
 } from './ytMusicPublic.js';
 import { isAllowedMediaUrl } from './motionArtwork.js';
@@ -123,5 +125,32 @@ describe('Pure YouTube Music (music.youtube.com WEB_REMIX) parsers', () => {
       ],
     };
     expect(parseYtmSuggestions(mockSug)).toEqual(['sai abhyankkar songs']);
+  });
+
+  it('extracts Related tab browseId and shuffles tracks with artist variety', () => {
+    const mockNextTabs = {
+      tabs: [
+        { tabRenderer: { title: 'Up next' } },
+        {
+          tabRenderer: {
+            title: 'Related',
+            endpoint: { browseEndpoint: { browseId: 'MPTRt_4U7yfKKFZLv-1' } },
+          },
+        },
+      ],
+    };
+    expect(extractYtmRelatedBrowseId(mockNextTabs)).toBe('MPTRt_4U7yfKKFZLv-1');
+
+    const tracks = [
+      { id: 'aaaaaaaaaaa', title: 'A1', artist: 'The Weeknd', album: 'X', duration: 200, artworkUrl: '' },
+      { id: 'bbbbbbbbbbb', title: 'A2', artist: 'The Weeknd', album: 'X', duration: 200, artworkUrl: '' },
+      { id: 'ccccccccccc', title: 'B1', artist: 'Dua Lipa', album: 'Y', duration: 200, artworkUrl: '' },
+      { id: 'ddddddddddd', title: 'C1', artist: 'Daft Punk', album: 'Z', duration: 200, artworkUrl: '' },
+    ];
+    const shuffled = shuffleTracksWithVariety(tracks, () => 0.1);
+    expect(shuffled).toHaveLength(4);
+    for (let i = 1; i < shuffled.length; i++) {
+      expect(shuffled[i].artist).not.toBe(shuffled[i - 1].artist);
+    }
   });
 });

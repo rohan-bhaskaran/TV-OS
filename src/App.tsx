@@ -3,6 +3,7 @@ import {
   Aperture,
   Columns2,
   Disc3,
+  Images,
   ListMusic,
   MessageSquareQuote,
   Orbit,
@@ -15,11 +16,10 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
+  type ArtworkCandidate,
   type AuthStatus,
   type BackdropStyle,
   type CatalogArtwork,
@@ -123,6 +123,7 @@ export function App() {
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [radioSuggestions, setRadioSuggestions] = useState<Track[]>([]);
   const [radioLoading, setRadioLoading] = useState(false);
+  const [shufflePool, setShufflePool] = useState<Track[]>([]);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(() => history[0]?.duration ?? 0);
   const [volume, setVolume] = useState(80);
@@ -130,6 +131,7 @@ export function App() {
   const [playerError, setPlayerError] = useState<string | null>(null);
 
   const [catalogArt, setCatalogArt] = useState<CatalogArtwork | null>(null);
+  const [artworkIndex, setArtworkIndex] = useState(0);
   const [hasMotionVideo, setHasMotionVideo] = useState(false);
   const [palette, setPalette] = useState<RimPalette>(FALLBACK_PALETTE);
 
@@ -147,7 +149,6 @@ export function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [volumeOpen, setVolumeOpen] = useState(false);
   const [styleToast, setStyleToast] = useState<string | null>(null);
   const styleToastTimerRef = useRef<number | null>(null);
 
@@ -159,9 +160,9 @@ export function App() {
   const playerRef = useRef<PlayerHandle | null>(null);
   const motionVideoRef = useRef<HTMLVideoElement | null>(null);
   const bloomRef = useRef<number>(0);
-  const volumeAnchorRef = useRef<HTMLDivElement | null>(null);
   const lyricsFetchedTrackRef = useRef<string | null>(null);
   const hasSyncedLyricsRef = useRef<boolean>(false);
+  const playedShuffleIdsRef = useRef<string[]>(history[0] ? [history[0].id] : []);
 
   useEffect(() => {
     try {
@@ -174,12 +175,19 @@ export function App() {
     }
   }, [settings]);
 
-  // Reset ephemeral manual style overrides whenever the song changes
+  // Reset ephemeral manual style & artwork overrides whenever the song changes
   useEffect(() => {
     setManualRimStyle(null);
     setManualBackdropStyle(null);
     setManualLyricsStyle(null);
     setManualLyricsFont(null);
+    setArtworkIndex(0);
+    if (currentTrack?.id) {
+      playedShuffleIdsRef.current = [
+        currentTrack.id,
+        ...playedShuffleIdsRef.current.filter((id) => id !== currentTrack.id),
+      ].slice(0, 45);
+    }
   }, [currentTrack?.id]);
 
   useEffect(() => {
@@ -208,17 +216,6 @@ export function App() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  useEffect(() => {
-    if (!volumeOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (volumeAnchorRef.current && !volumeAnchorRef.current.contains(e.target as Node)) {
-        setVolumeOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onOutside);
-    return () => window.removeEventListener('mousedown', onOutside);
-  }, [volumeOpen]);
-
   useEffect(() => () => beatDetector.stop(), [beatDetector]);
 
   useEffect(() => {
@@ -234,6 +231,8 @@ export function App() {
       track: currentTrack.title,
       artist: currentTrack.artist,
       album: currentTrack.album,
+      v: currentTrack.id,
+      ytArt: currentTrack.artworkUrl,
     });
     fetch(`/api/artwork/catalog?${q.toString()}`)
       .then((r) => r.json())
@@ -248,11 +247,32 @@ export function App() {
     };
   }, [currentTrack]);
 
-  const bestArtworkSource = currentTrack
-    ? currentTrack.preferArtwork
-      ? currentTrack.artworkUrl
-      : catalogArt?.artworkUrl || currentTrack.artworkUrl
-    : '';
+  const artworkCandidates: ArtworkCandidate[] = useMemo(() => {
+    if (!currentTrack) return [];
+    const base: ArtworkCandidate[] =
+      catalogArt?.artworks && catalogArt.artworks.length > 0
+        ? [...catalogArt.artworks]
+        : currentTrack.artworkUrl
+          ? [{ url: currentTrack.artworkUrl, source: 'ytmusic', label: 'YouTube Music' }]
+          : [];
+    if (currentTrack.preferArtwork && currentTrack.artworkUrl) {
+      const idx = base.findIndex((c) => c.url === currentTrack.artworkUrl);
+      if (idx > 0) {
+        const [picked] = base.splice(idx, 1);
+        base.unshift(picked);
+      } else if (idx < 0) {
+        base.unshift({ url: currentTrack.artworkUrl, source: 'ytmusic', label: 'YouTube Music' });
+      }
+    }
+    return base;
+  }, [currentTrack, catalogArt]);
+
+  const safeArtworkIndex =
+    artworkCandidates.length > 0 ? artworkIndex % artworkCandidates.length : 0;
+  const activeArtwork = artworkCandidates[safeArtworkIndex] ?? null;
+  const bestArtworkSource = activeArtwork?.url || currentTrack?.artworkUrl || '';
+  const allowMotionForActiveArtwork =
+    Boolean(catalogArt?.motionUrl) && (safeArtworkIndex === 0 || activeArtwork?.source === 'apple');
   const proxiedArtwork = bestArtworkSource
     ? `/api/artwork?url=${encodeURIComponent(bestArtworkSource)}`
     : '';
@@ -343,7 +363,6 @@ export function App() {
       ...prev,
       controlOrientation: prev.controlOrientation === 'horizontal' ? 'vertical' : 'horizontal',
     }));
-    setVolumeOpen(false);
   }, []);
 
   // Persist recent Listen Again history
@@ -384,6 +403,34 @@ export function App() {
       active = false;
     };
   }, [currentTrack]);
+
+  // Pre-fetch YouTube Music Related shuffle tracks when Shuffle is enabled
+  useEffect(() => {
+    if (!currentTrack || !shuffleEnabled) {
+      if (!shuffleEnabled) setShufflePool([]);
+      return;
+    }
+    let active = true;
+    const q = new URLSearchParams({
+      v: currentTrack.id,
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      exclude: playedShuffleIdsRef.current.slice(0, 40).join(','),
+    });
+    fetch(`/api/ytmusic/shuffle?${q.toString()}`)
+      .then((r) => r.json())
+      .then((d: { tracks?: Track[] }) => {
+        if (!active) return;
+        const incoming = Array.isArray(d.tracks) ? d.tracks : [];
+        if (incoming.length > 0) setShufflePool(incoming);
+      })
+      .catch(() => {
+        // Keep existing shuffle pool on transient network error
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentTrack, shuffleEnabled]);
 
   const showNotice = useCallback((msg: string) => {
     setStyleToast(msg);
@@ -479,15 +526,71 @@ export function App() {
     return false;
   }, [queue, radioSuggestions, handleSelectTrack, showNotice]);
 
+  const advanceToShuffledRelatedTrack = useCallback(async () => {
+    if (!currentTrack) return false;
+    const recentSet = new Set(playedShuffleIdsRef.current);
+    const curArtist = currentTrack.artist.split(/[,&]/)[0].trim().toLowerCase();
+
+    const pickBest = (pool: Track[]): Track | null => {
+      const fresh = pool.filter((t) => t.id !== currentTrack.id && !recentSet.has(t.id));
+      if (fresh.length === 0) return null;
+      const diffArtist = fresh.find(
+        (t) => t.artist.split(/[,&]/)[0].trim().toLowerCase() !== curArtist
+      );
+      return diffArtist ?? fresh[0];
+    };
+
+    // Prefer fresh YouTube Music Related shuffle pool, then radio suggestions, then unplayed queue
+    let chosen = pickBest(shufflePool) ?? pickBest(radioSuggestions) ?? pickBest(queue);
+
+    if (!chosen) {
+      try {
+        const q = new URLSearchParams({
+          v: currentTrack.id,
+          title: currentTrack.title,
+          artist: currentTrack.artist,
+          exclude: playedShuffleIdsRef.current.slice(0, 40).join(','),
+        });
+        const res = await fetch(`/api/ytmusic/shuffle?${q.toString()}`);
+        const data = (await res.json()) as { tracks?: Track[] };
+        const freshList = (data.tracks || []).filter((t) => t.id !== currentTrack.id);
+        if (freshList.length > 0) {
+          chosen = freshList[0];
+          setShufflePool(freshList.slice(1));
+        }
+      } catch {
+        // Fall back to any non-current queue track below
+      }
+    } else {
+      setShufflePool((prev) => prev.filter((t) => t.id !== chosen!.id));
+    }
+
+    if (!chosen) {
+      const fallback = queue.filter((t) => t.id !== currentTrack.id);
+      if (fallback.length === 0) return false;
+      chosen = fallback[Math.floor(Math.random() * fallback.length)];
+    }
+
+    const nextQueue = queue.some((t) => t.id === chosen!.id)
+      ? queue
+      : (() => {
+          const idx = queue.findIndex((t) => t.id === currentTrack.id);
+          const insertAt = idx >= 0 ? idx + 1 : queue.length;
+          return [...queue.slice(0, insertAt), chosen!, ...queue.slice(insertAt)];
+        })();
+
+    handleSelectTrack(chosen, nextQueue);
+    showNotice(`Shuffle · ${chosen.title}`);
+    return true;
+  }, [currentTrack, shufflePool, radioSuggestions, queue, handleSelectTrack, showNotice]);
+
   const stepTrack = useCallback(
     (delta: number) => {
       if (!currentTrack || queue.length === 0) return;
       const idx = queue.findIndex((t) => t.id === currentTrack.id);
 
-      if (delta > 0 && shuffleEnabled && queue.length > 1) {
-        const candidates = queue.filter((t) => t.id !== currentTrack.id);
-        const pick = candidates[Math.floor(Math.random() * candidates.length)];
-        handleSelectTrack(pick, queue);
+      if (delta > 0 && shuffleEnabled) {
+        void advanceToShuffledRelatedTrack();
         return;
       }
 
@@ -505,6 +608,7 @@ export function App() {
       currentTrack,
       shuffleEnabled,
       settings.autoplayEnabled,
+      advanceToShuffledRelatedTrack,
       advanceToAutoplayTrack,
       handleSelectTrack,
     ]
@@ -519,10 +623,8 @@ export function App() {
       return;
     }
 
-    if (shuffleEnabled && queue.length > 1) {
-      const candidates = queue.filter((t) => t.id !== currentTrack.id);
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      handleSelectTrack(pick, queue);
+    if (shuffleEnabled) {
+      void advanceToShuffledRelatedTrack();
       return;
     }
 
@@ -546,6 +648,7 @@ export function App() {
     queue,
     currentTrack,
     settings.autoplayEnabled,
+    advanceToShuffledRelatedTrack,
     advanceToAutoplayTrack,
     handleSelectTrack,
   ]);
@@ -554,7 +657,6 @@ export function App() {
     if (!currentTrack) {
       setLibraryOpen(true);
       setSettingsOpen(false);
-      setVolumeOpen(false);
       return;
     }
     setPlayerError(null);
@@ -664,6 +766,7 @@ export function App() {
   );
 
   // Smartly auto-pick studio Artwork FX from song cues, tempo, palette, and motion video state
+  const activeHasMotionVideo = hasMotionVideo && allowMotionForActiveArtwork;
   const smartBackdrop = useMemo(
     () =>
       displayTrack
@@ -672,10 +775,10 @@ export function App() {
             palette,
             bpm,
             instrumental: Boolean(lyrics?.instrumental),
-            hasMotionVideo,
+            hasMotionVideo: activeHasMotionVideo,
           })
         : { style: 'liquid_wave' as BackdropStyle, reason: 'Balanced studio liquid motion' },
-    [displayTrack, palette, bpm, lyrics?.instrumental, hasMotionVideo]
+    [displayTrack, palette, bpm, lyrics?.instrumental, activeHasMotionVideo]
   );
 
   const effectiveBackdropStyle = manualBackdropStyle ?? smartBackdrop.style;
@@ -763,6 +866,18 @@ export function App() {
     showNotice,
   ]);
 
+  const cycleArtwork = useCallback(() => {
+    if (!currentTrack) return;
+    if (artworkCandidates.length <= 1) {
+      showNotice(`Artwork · ${artworkCandidates[0]?.label || 'YouTube Music'}`);
+      return;
+    }
+    const nextIdx = (safeArtworkIndex + 1) % artworkCandidates.length;
+    setArtworkIndex(nextIdx);
+    const chosen = artworkCandidates[nextIdx];
+    showNotice(`Artwork · ${chosen.label} (${nextIdx + 1}/${artworkCandidates.length})`);
+  }, [currentTrack, artworkCandidates, safeArtworkIndex, showNotice]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -787,19 +902,16 @@ export function App() {
         } else {
           updateSettings({ lyricsEnabled: !settings.lyricsEnabled });
         }
-        setVolumeOpen(false);
       } else if (e.key === 's' || e.key === 'S') {
         setSettingsOpen((v) => {
           if (!v) setLibraryOpen(false);
           return !v;
         });
-        setVolumeOpen(false);
       } else if (e.key === 'm' || e.key === 'M') {
         setLibraryOpen((v) => {
           if (!v) setSettingsOpen(false);
           return !v;
         });
-        setVolumeOpen(false);
       } else if (e.key === 'o' || e.key === 'O') {
         toggleOrientation();
       } else if (e.key === 'e' || e.key === 'E') {
@@ -810,11 +922,12 @@ export function App() {
         if (currentTrack) cycleLyricsStyle();
       } else if (e.key === 'b' || e.key === 'B') {
         if (currentTrack) cycleBackdropStyle();
+      } else if (e.key === 'a' || e.key === 'A') {
+        if (currentTrack) cycleArtwork();
       } else if (e.key === 'f' || e.key === 'F') {
         void toggleFullscreen();
       } else if (e.key === 'Escape') {
-        if (volumeOpen) setVolumeOpen(false);
-        else if (settingsOpen) setSettingsOpen(false);
+        if (settingsOpen) setSettingsOpen(false);
         else if (libraryOpen) setLibraryOpen(false);
         else if (albumExpanded) setAlbumExpanded(false);
       }
@@ -830,12 +943,12 @@ export function App() {
     cycleRimStyle,
     cycleLyricsStyle,
     cycleBackdropStyle,
+    cycleArtwork,
     updateSettings,
     settings.lyricsEnabled,
     settingsOpen,
     libraryOpen,
     albumExpanded,
-    volumeOpen,
   ]);
 
   useEffect(() => {
@@ -870,7 +983,7 @@ export function App() {
       <MirroredArtBackdrop
         artworkUrl={proxiedArtwork}
         videoRef={motionVideoRef}
-        hasMotionVideo={hasMotionVideo}
+        hasMotionVideo={hasMotionVideo && allowMotionForActiveArtwork}
         isPlaying={isPlaying}
         motionEnabled={settings.motionArtwork}
         backdropStyle={effectiveBackdropStyle}
@@ -956,9 +1069,14 @@ export function App() {
         </div>
       )}
 
-      {/* MacBook Lockscreen Vertical Two-Column Liquid-Glass Control Rail */}
-      {isVerticalRail && displayTrack && (
-        <aside className="mac-lockscreen-rail" aria-label="Vertical playback controls">
+      {/* MacBook Lockscreen Vertical Two-Column Liquid-Glass Control Rail (stays mounted for bottom-to-side spring glide) */}
+      {displayTrack && (
+        <aside
+          className={`mac-lockscreen-rail ${isVerticalRail ? 'is-visible' : ''}`}
+          aria-label="Vertical playback controls"
+          aria-hidden={!isVerticalRail}
+          inert={!isVerticalRail}
+        >
           <div className="mac-rail-col">
             <GlassCircleButton
               size="sm"
@@ -1071,7 +1189,6 @@ export function App() {
             onClick={() => {
               setLibraryOpen(true);
               setSettingsOpen(false);
-              setVolumeOpen(false);
             }}
             aria-label="Pick a song to play"
           >
@@ -1105,7 +1222,7 @@ export function App() {
             <div className="mac-art-inner">
               <MotionArtworkView
                 artworkUrl={proxiedArtwork}
-                motionUrl={catalogArt?.motionUrl ?? null}
+                motionUrl={allowMotionForActiveArtwork ? (catalogArt?.motionUrl ?? null) : null}
                 motionEnabled={settings.motionArtwork}
                 isPlaying={isPlaying}
                 alt={`${displayTrack.title} cover`}
@@ -1124,7 +1241,11 @@ export function App() {
 
             {playerError && <p className="error-text center-text">{playerError}</p>}
 
-            {!isVerticalRail && (
+            <div
+              className={`mac-transport-wrap ${isVerticalRail ? 'is-docked-side' : ''}`}
+              aria-hidden={isVerticalRail}
+              inert={isVerticalRail}
+            >
               <div className="mac-transport">
                 <GlassCircleButton
                   size="sm"
@@ -1183,7 +1304,7 @@ export function App() {
                   <span className="scrub-badge">15</span>
                 </GlassCircleButton>
               </div>
-            )}
+            </div>
 
             {!albumExpanded && (
               <button
@@ -1193,7 +1314,6 @@ export function App() {
                   setAlbumExpanded(true);
                   updateSettings({ lyricsEnabled: true });
                   setSettingsOpen(false);
-                  setVolumeOpen(false);
                 }}
               >
                 <MessageSquareQuote size={16} />
@@ -1273,7 +1393,6 @@ export function App() {
                 if (!v) setLibraryOpen(false);
                 return !v;
               });
-              setVolumeOpen(false);
             }}
           >
             Settings
@@ -1289,7 +1408,6 @@ export function App() {
                 if (!v) setSettingsOpen(false);
                 return !v;
               });
-              setVolumeOpen(false);
             }}
             title="YouTube Music Library (M)"
             aria-label="YouTube Music Library"
@@ -1297,48 +1415,20 @@ export function App() {
             <ListMusic size={18} />
           </GlassCircleButton>
 
-          <div className="mac-volume-anchor" ref={volumeAnchorRef}>
-            {volumeOpen && (
-              <div className="mac-volume-popover liquid-glass" role="dialog" aria-label="Volume">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => setMuted((m) => !m)}
-                  aria-label={muted ? 'Unmute' : 'Mute'}
-                >
-                  {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-                </button>
-                <div className="mac-volume-slider-wrap">
-                  <GlassHoverSlider
-                    value={muted ? 0 : volume}
-                    min={0}
-                    max={100}
-                    step={1}
-                    ariaLabel="Volume"
-                    accentColor="var(--apple-blue)"
-                    compact
-                    onChange={(nextVol) => {
-                      setMuted(false);
-                      setVolume(Math.round(nextVol));
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-            <GlassCircleButton
-              size="sm"
-              variant="glass"
-              active={volumeOpen}
-              onClick={() => {
-                setVolumeOpen((v) => !v);
-                setSettingsOpen(false);
-              }}
-              title="Volume"
-              aria-label="Volume"
-            >
-              {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
-            </GlassCircleButton>
-          </div>
+          <GlassCircleButton
+            size="sm"
+            variant="glass"
+            active={safeArtworkIndex > 0}
+            onClick={cycleArtwork}
+            title={
+              activeArtwork
+                ? `Switch Artwork (${activeArtwork.label} · ${safeArtworkIndex + 1}/${artworkCandidates.length}) (A)`
+                : 'Switch Artwork (A)'
+            }
+            aria-label="Switch artwork source"
+          >
+            <Images size={18} />
+          </GlassCircleButton>
 
           <GlassCircleButton
             size="sm"
@@ -1367,7 +1457,14 @@ export function App() {
         audioSyncActive={audioSyncActive}
         audioSyncError={audioSyncError}
         bpm={bpm}
-        hasMotionVideo={hasMotionVideo}
+        hasMotionVideo={hasMotionVideo && allowMotionForActiveArtwork}
+        volume={volume}
+        muted={muted}
+        onChangeVolume={(nextVol) => {
+          setMuted(false);
+          setVolume(Math.round(nextVol));
+        }}
+        onToggleMute={() => setMuted((m) => !m)}
         onChange={updateSettings}
         onSelectRimStyle={(choice) => setManualRimStyle(choice === 'auto' ? null : choice)}
         onSelectBackdropStyle={(choice) => {
@@ -1401,7 +1498,13 @@ export function App() {
         onClearUpcoming={handleClearUpcoming}
         onStartRadio={handleStartRadio}
         onToggleAutoplay={() => updateSettings({ autoplayEnabled: !settings.autoplayEnabled })}
-        onToggleShuffle={() => setShuffleEnabled((v) => !v)}
+        onToggleShuffle={() =>
+          setShuffleEnabled((v) => {
+            const next = !v;
+            showNotice(next ? 'Shuffle · Related YouTube Music' : 'Shuffle · Off');
+            return next;
+          })
+        }
         onCycleRepeat={() =>
           setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
         }

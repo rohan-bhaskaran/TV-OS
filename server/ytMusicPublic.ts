@@ -243,6 +243,47 @@ export function parseYtmRadioTracks(
   return tracks;
 }
 
+/** Extracts the YouTube Music "Related" tab browseId (`MPTRt_...`) from a `next` response. */
+export function extractYtmRelatedBrowseId(root: unknown): string | null {
+  const tabs = collectByKey(root, 'tabRenderer');
+  for (const tab of tabs) {
+    const title = typeof tab.title === 'string' ? tab.title.trim().toLowerCase() : '';
+    const browseId = (
+      tab.endpoint as { browseEndpoint?: { browseId?: string } } | undefined
+    )?.browseEndpoint?.browseId;
+    if (browseId && (title === 'related' || browseId.startsWith('MPTRt_'))) {
+      return browseId;
+    }
+  }
+  return null;
+}
+
+/** Shuffles tracks while avoiding consecutive songs by the same primary artist when possible. */
+export function shuffleTracksWithVariety(
+  tracks: PublicYtTrack[],
+  rng: () => number = Math.random
+): PublicYtTrack[] {
+  const pool = [...tracks];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+
+  const result: PublicYtTrack[] = [];
+  const remaining = [...pool];
+  while (remaining.length > 0) {
+    const lastArtist = result[result.length - 1]?.artist.split(/[,&]/)[0].trim().toLowerCase() || '';
+    const diffIdx = lastArtist
+      ? remaining.findIndex(
+          (t) => t.artist.split(/[,&]/)[0].trim().toLowerCase() !== lastArtist
+        )
+      : 0;
+    const pickIdx = diffIdx >= 0 ? diffIdx : 0;
+    result.push(remaining.splice(pickIdx, 1)[0]);
+  }
+  return result;
+}
+
 /** Parses `searchSuggestionRenderer` items returned by `music/get_search_suggestions`. */
 export function parseYtmSuggestions(root: unknown): string[] {
   const nodes = collectByKey(root, 'searchSuggestionRenderer');
@@ -286,6 +327,7 @@ async function postYtmInnerTube(
 
 const searchCache = new Map<string, { tracks: PublicYtTrack[]; expiresAt: number }>();
 const radioCache = new Map<string, { tracks: PublicYtTrack[]; expiresAt: number }>();
+const relatedPoolCache = new Map<string, { tracks: PublicYtTrack[]; expiresAt: number }>();
 
 /** Pure YouTube Music Songs-only search via `music.youtube.com/youtubei/v1/search`. */
 export async function searchYouTubeMusicSongs(
@@ -378,6 +420,97 @@ export async function fetchYouTubeMusicRadio(
     });
   }
   return tracks;
+}
+
+/**
+ * YouTube Music Shuffle Discovery:
+ * Combines YouTube Music's official "Related" tab (`youtubei/v1/browse` via `MPTRt_...`)
+ * with `RDAMVM<videoId>` Up Next radio, excludes recently played IDs, and shuffles with
+ * artist-variety spacing so Shuffle plays genuinely different related songs.
+ */
+export async function fetchYouTubeMusicRelatedShuffle(
+  videoId: string,
+  title = '',
+  artist = '',
+  excludeIds: string[] = [],
+  limit = 18
+): Promise<PublicYtTrack[]> {
+  const excluded = new Set(excludeIds.filter((id) => /^[a-zA-Z0-9_-]{11}$/.test(id)));
+  if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) excluded.add(videoId);
+
+  let pool: PublicYtTrack[] = [];
+  const cached = videoId ? relatedPoolCache.get(videoId) : undefined;
+  if (cached && cached.expiresAt > Date.now()) {
+    pool = cached.tracks;
+  } else {
+    const seen = new Set<string>();
+    if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) seen.add(videoId);
+
+    let radioTracks: PublicYtTrack[] = [];
+    let relatedTracks: PublicYtTrack[] = [];
+
+    if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      try {
+        const nextJson = await postYtmInnerTube('next', {
+          videoId,
+          playlistId: `RDAMVM${videoId}`,
+          isAudioOnly: true,
+          enablePersistentPlaylistPanel: true,
+          tunerSettingValue: 'AUTOMIX_SETTING_NORMAL',
+        });
+        if (nextJson) {
+          radioTracks = parseYtmRadioTracks(nextJson, 22, videoId);
+          const relatedBrowseId = extractYtmRelatedBrowseId(nextJson);
+          if (relatedBrowseId) {
+            const relJson = await postYtmInnerTube('browse', { browseId: relatedBrowseId }, 5500);
+            if (relJson) {
+              relatedTracks = parseYtmSearchTracks(relJson, 20, 720);
+            }
+          }
+        }
+      } catch {
+        // Fall through to search fallback below if InnerTube fails
+      }
+    }
+
+    // Prioritize official YouTube Music "Related" tab songs first, then Up Next radio songs
+    for (const item of [...relatedTracks, ...radioTracks]) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        pool.push(item);
+      }
+    }
+
+    // Fallback within YouTube Music Songs search if pool is sparse
+    if (pool.length < 8 && (artist || title)) {
+      try {
+        const extra = await searchYouTubeMusicSongs(`${artist} ${title}`.trim(), 16, 720);
+        for (const item of extra) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            pool.push(item);
+          }
+        }
+      } catch {
+        // Keep existing pool
+      }
+    }
+
+    if (videoId && pool.length > 0) {
+      if (relatedPoolCache.size > 80) {
+        const oldest = relatedPoolCache.keys().next().value;
+        if (oldest) relatedPoolCache.delete(oldest);
+      }
+      relatedPoolCache.set(videoId, {
+        tracks: pool,
+        expiresAt: Date.now() + 20 * 60 * 1000,
+      });
+    }
+  }
+
+  const fresh = pool.filter((t) => !excluded.has(t.id));
+  const chosen = fresh.length > 0 ? fresh : pool.filter((t) => t.id !== videoId);
+  return shuffleTracksWithVariety(chosen).slice(0, limit);
 }
 
 /** Pure YouTube Music search autocomplete via `music.youtube.com/youtubei/v1/music/get_search_suggestions`. */
