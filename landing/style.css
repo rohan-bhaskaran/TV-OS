@@ -1,0 +1,117 @@
+/* Loaded after the app's own styles: the demo uses those, the page around it uses these. */
+:root{--ground:#123246;--page:color-mix(in srgb,var(--ground) 34%,#05080a);--soft:color-mix(in srgb,var(--ground) 78%,#05080a);--dim:rgb(238 243 247/.74);--line:rgb(255 255 255/.14);--ui:Figtree,-apple-system,'Segoe UI',sans-serif}
+/* The floating player's window loads these styles too and has no #root: leave it as the app made it. */
+html:has(#root),:has(>#root),#root{height:auto;overflow:visible;user-select:auto;background:none;font-family:inherit}
+html{scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:#3a424b #07090c}
+body:has(>#root){background:var(--page);color:var(--ink);font:17px/1.55 var(--ui);overflow-x:clip;transition:background-color .9s}
+*{min-width:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+img{display:block}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+main h2,.pitch h1{font-weight:700;letter-spacing:-.035em;line-height:1.04;text-wrap:balance}
+main h2{font-size:clamp(34px,4.4vw,60px)}
+main p{color:var(--dim);max-width:56ch;font-size:clamp(17px,1.3vw,19px)}
+main h2+p{margin-top:20px}
+.gut{padding-left:max(6vw,20px,env(safe-area-inset-left,0px));padding-right:max(6vw,20px,env(safe-area-inset-right,0px))}
+.brand{display:inline-flex;align-items:center;gap:10px;font-size:19px;font-weight:700;letter-spacing:-.02em}
+.brand .logo{width:32px}
+.rim-overlay-canvas{width:100%;height:100dvh;animation:in .7s}
+@keyframes in{from{opacity:0}}
+.toast{position:fixed;top:24px;left:50%;translate:-50%;z-index:70;padding:9px 18px;border-radius:99px;font-size:14px;font-weight:600;background-color:rgb(12 16 20/.6);animation:in .2s}
+
+/* First screen: the app */
+.hero{position:relative;height:100dvh;min-height:620px;overflow:hidden;isolation:isolate;background:#000}
+.hero .backdrop-layer,.wide .backdrop-layer{position:absolute}
+.hero .verci-overlay{position:absolute;inset:64px 0 246px}
+.hero header{position:absolute;inset:0 0 auto;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:22px max(28px,env(safe-area-inset-right,0px)) 22px max(28px,env(safe-area-inset-left,0px));text-shadow:0 1px 12px rgb(0 0 0/.5)}
+.hero nav{display:flex;gap:28px;font-size:15px;font-weight:500}
+.hero nav a{padding:10px 0}
+.hero nav a:hover{text-decoration:underline;text-underline-offset:5px}
+.pitch{position:absolute;inset:76px 24px 262px;z-index:5;display:grid;align-content:center;justify-items:center;text-align:center;text-shadow:0 2px 30px rgb(0 0 0/.55)}
+.pitch h1{display:flex;align-items:center;gap:.22em;font-size:clamp(56px,8.5vw,124px);letter-spacing:-.05em}
+.pitch .logo{width:.86em;filter:drop-shadow(0 10px 30px rgb(0 0 0/.4))}
+.pitch p{max-width:36ch;margin-top:16px;font-size:clamp(18px,1.7vw,24px);line-height:1.4;font-weight:500}
+.actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:flex-start;margin-top:26px}
+.download{display:inline-grid;justify-items:center}
+.main,.soft{min-height:50px;padding:0 26px;border-radius:99px;font-weight:600;border:1px solid transparent}
+.main{background:#fff;color:#0a0e12}
+.main:hover{background:color-mix(in srgb,var(--hot) 28%,#fff)}
+.soft{background:rgb(10 14 18/.5);border-color:rgb(255 255 255/.34)}
+.soft:hover{background:rgb(255 255 255/.16)}
+.note{font-size:15px;margin-top:10px;max-width:34ch}
+.note:empty{display:none}
+.controls{position:absolute;inset:auto 0 24px;z-index:20;display:grid;justify-items:center;gap:13px}
+.controls .mac-track-heading h2{font-size:23px;font-weight:700;letter-spacing:-.025em;line-height:1.24;text-shadow:0 2px 16px rgb(0 0 0/.72)}
+.controls .mac-track-heading p{color:rgb(255 255 255/.84)}
+.timeline{display:flex;align-items:center;gap:10px;width:min(340px,84vw)}
+.timeline .mac-time-mini{color:rgb(255 255 255/.85);font-size:12px}
+.dock{display:flex;align-items:center;gap:10px}
+.dock .mac-settings-pill{display:grid;place-items:center}
+.icon-btn{background:none;border:0;display:grid}
+
+/* Everything below */
+main>section:not(.wide){padding-block:clamp(72px,9vw,140px)}
+.intro{max-width:820px}
+.stage{position:relative;height:clamp(380px,52vw,680px);margin-top:clamp(32px,4vw,56px);border-radius:28px;overflow:hidden;isolation:isolate;background:#000}
+.stage>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%;filter:brightness(.58)}
+.stage .zoom{position:absolute;inset:0;zoom:1.7}
+.zoom .verci-overlay{height:100%;padding-inline:3%}
+.pick{display:grid;gap:18px;margin-top:24px}
+.switch{display:inline-flex;align-items:center;gap:12px;justify-self:start;min-height:44px;background:none;border:0;font-weight:600;font-size:18px}
+.switch i{width:50px;height:30px;border-radius:99px;background:rgb(255 255 255/.2);padding:3px;transition:background-color .2s}
+.switch i::after{content:'';display:block;width:24px;height:24px;border-radius:50%;background:#fff;transition:translate .2s}
+.switch[aria-checked=true] i{background:color-mix(in srgb,var(--hot) 78%,#fff)}
+.switch[aria-checked=true] i::after{translate:20px}
+.chips{display:flex;flex-wrap:wrap;gap:9px}
+.chips button{min-height:44px;padding:0 18px;border-radius:99px;border:1px solid var(--line);background:rgb(255 255 255/.07);font-size:16px;font-weight:500}
+.chips button:hover{background:rgb(255 255 255/.16)}
+.chips button[aria-pressed=true]{background:#fff;color:#0a0e12;border-color:#fff}
+.chips .is-off{color:rgb(255 255 255/.62)}
+
+.wide{position:relative;height:min(100dvh,900px);min-height:560px;overflow:hidden;isolation:isolate;background:#000}
+.wide canvas{object-fit:cover}
+.over{position:absolute;inset:auto 0 0;padding-block:180px 48px;display:grid;gap:26px;background:linear-gradient(transparent,rgb(4 7 10/.9))}
+.over p{color:rgb(255 255 255/.88)}
+.over .chips button:not([aria-pressed=true]){background:rgb(10 14 18/.55);border-color:rgb(255 255 255/.26)}
+
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(32px,6vw,100px);align-items:center}
+.back{background:var(--soft);transition:background-color .9s}
+.back .soft{margin-top:30px}
+.desk{position:relative;height:clamp(440px,42vw,560px);border-radius:24px;overflow:hidden;background:linear-gradient(150deg,color-mix(in srgb,var(--hot) 46%,#18212a),color-mix(in srgb,var(--deep) 60%,#0a0f14))}
+.doc{position:absolute;inset:44px 22% 0 36px;padding:44px;border-radius:14px 14px 0 0;background:#f3f5f7;display:grid;gap:18px;align-content:start}
+.doc b,.doc i{display:block;height:12px;border-radius:4px;background:#cfd6dc}
+.doc b{height:26px;width:52%;background:#98a4af;margin-bottom:10px}
+.doc i:nth-child(3n){width:82%}.doc i:nth-child(4n){width:64%}
+.desk .floating-player.is-inline{position:absolute;inset:auto 24px 24px auto;box-shadow:0 24px 60px rgb(0 0 0/.5)}
+.desk .floating-player.is-expanded{width:min(330px,calc(100% - 32px));height:min(400px,calc(100% - 48px))}
+
+.music ul{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,64px);margin-top:clamp(40px,5vw,72px)}
+.music li svg{width:40px;height:40px;color:color-mix(in srgb,var(--hot) 70%,#fff);margin-bottom:22px}
+.music h3{font-size:24px;letter-spacing:-.02em;margin-bottom:8px}
+.yours{background:var(--soft);transition:background-color .9s}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin:clamp(36px,5vw,64px) 0 36px}
+dt{font-size:clamp(56px,8vw,120px);font-weight:700;line-height:1;letter-spacing:-.05em;color:color-mix(in srgb,var(--hot) 62%,#fff)}
+dd{font-size:18px;color:var(--dim);margin-top:6px}
+.also{margin-top:26px;max-width:64ch}
+.faq{align-items:start}
+details{border-bottom:1px solid var(--line)}
+summary{padding:20px 0;font-size:20px;font-weight:600;cursor:pointer}
+details p{padding-bottom:22px}
+.end{text-align:center;padding-top:20px!important;display:grid;justify-items:center;gap:32px}
+.end h2{font-size:clamp(40px,6vw,84px)}
+footer{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:center;padding-block:28px 40px;font-size:15px;color:var(--dim)}
+
+@media(max-width:860px){
+  .split,.music ul{grid-template-columns:minmax(0,1fr)}
+  dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stage .zoom{zoom:1}
+  .desk{height:470px}.doc{inset:32px 10% 0 20px}
+}
+@media(max-width:640px){
+  .hero nav a:not(:first-child){display:none}
+  .hero header{padding-inline:20px}
+  .dock{gap:6px}
+  .dock .mac-settings-pill{padding:0 14px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
