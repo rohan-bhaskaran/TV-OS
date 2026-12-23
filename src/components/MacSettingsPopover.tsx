@@ -289,6 +289,18 @@ export function MacSettingsPopover({
             />
           </div>
 
+          <div className="mac-row">
+            <div>
+              <div className="mac-label">Future lyrics</div>
+              <div className="mac-sublabel">Show the next two lines to sing along</div>
+            </div>
+            <LumnSwitch
+              checked={settings.futureLyrics}
+              onChange={(futureLyrics) => onChange({ futureLyrics })}
+              ariaLabel="Show future lyrics"
+            />
+          </div>
+
           <div className="mac-style-block">
             <div className="mac-row">
               <label className="mac-label" htmlFor="mac-lyrics-style-select">

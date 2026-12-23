@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Disc3, ListMusic, ListOrdered, Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward, Sparkles, X } from 'lucide-react';
+import { Disc3, Check, ListMusic, Maximize2, MicVocal, Minimize2, Orbit, PanelTopOpen, Pause, Play, SkipBack, SkipForward, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { desktop, focusMain, openDesktopSurface } from '../desktop';
 import type { Track } from '../types';
 
 type OverlayMode = 'compact' | 'expanded';
@@ -12,11 +13,14 @@ interface DocumentPictureInPicture {
 const OVERLAY_SHORTCUT = 'O';
 const MODE_SHORTCUT = 'Alt+Shift+M';
 
+// The desktop shell has no title bar; the overlay draws this strip in its own colour instead.
+const STRIP_HEIGHT = desktop ? 28 : 0;
+
 function overlaySize(mode: OverlayMode) {
-  if (mode === 'compact') return { width: 304, height: 56 };
+  if (mode === 'compact') return { width: 304, height: 56 + STRIP_HEIGHT };
   return {
     width: Math.min(480, Math.max(240, Math.floor(window.screen.availWidth * 0.23))),
-    height: Math.max(280, Math.floor(window.screen.availHeight * 0.48)),
+    height: Math.max(280, Math.floor(window.screen.availHeight * 0.48)) + STRIP_HEIGHT,
   };
 }
 
@@ -29,7 +33,7 @@ function prepareWindow(pip: Window) {
   }
 }
 
-export function useFloatingPlayer(onToggleQueue: () => void) {
+export function useFloatingPlayer(onOpenLibrary: () => void) {
   const [mode, setMode] = useState<OverlayMode>('compact');
   const [open, setOpen] = useState(false);
   const [surface, setSurface] = useState<Window | null>(null);
@@ -53,8 +57,10 @@ export function useFloatingPlayer(onToggleQueue: () => void) {
     openingRef.current = true;
     const api = (window as Window & { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture;
     try {
-      if (api) {
-        const pip = await api.requestWindow({ ...overlaySize(mode), preferInitialWindowPlacement: true });
+      if (desktop || api) {
+        const pip = desktop
+          ? openDesktopSurface('tvos-overlay', overlaySize(mode))
+          : await api!.requestWindow({ ...overlaySize(mode), preferInitialWindowPlacement: true });
         windowRef.current = pip;
         prepareWindow(pip);
         pip.addEventListener('pagehide', () => {
@@ -83,7 +89,8 @@ export function useFloatingPlayer(onToggleQueue: () => void) {
     if (surface && !surface.closed) {
       const { width, height } = overlaySize(next);
       try {
-        surface.resizeTo(width, height);
+        if (desktop) desktop.resizeOverlay(width, height);
+        else surface.resizeTo(width, height);
       } catch {
         // The window remains usable and resizable if its browser restricts this operation.
       }
@@ -104,10 +111,11 @@ export function useFloatingPlayer(onToggleQueue: () => void) {
       } else if (letter === 'm' && overlayModifier && open) {
         event.preventDefault();
         toggleMode();
-      } else if (letter === 'q' && plain) {
+      } else if (letter === 'm' && plain && event.currentTarget === surface) {
+        // The main window handles its own M key; this covers the detached overlay.
         event.preventDefault();
-        if (event.currentTarget === surface) window.focus();
-        onToggleQueue();
+        focusMain();
+        onOpenLibrary();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -116,7 +124,7 @@ export function useFloatingPlayer(onToggleQueue: () => void) {
       window.removeEventListener('keydown', onKey);
       surface?.removeEventListener('keydown', onKey);
     };
-  }, [open, surface, toggle, toggleMode, onToggleQueue]);
+  }, [open, surface, toggle, toggleMode, onOpenLibrary]);
 
   useEffect(() => () => { windowRef.current?.close(); }, []);
 
@@ -131,37 +139,70 @@ interface FloatingPlayerProps {
   hotColor: string;
   deepColor: string;
   playing: boolean;
+  volume: number;
+  muted: boolean;
+  rimEnabled: boolean;
   lyricsStyle: string;
   lyrics: ReactNode;
   onPlayPause: () => void;
   onPrevious: () => void;
   onNext: () => void;
   onLibrary: () => void;
-  onQueue: () => void;
+  onVolume: (volume: number) => void;
+  onToggleMute: () => void;
+  onToggleRim: () => void;
   onLyricsStyle: () => void;
+  futureLyrics: boolean;
+  onToggleFutureLyrics: () => void;
   onToggleMode: () => void;
   onClose: () => void;
 }
 
-export function FloatingPlayer({ mode, surface, track, artworkUrl, hotColor, deepColor, playing, lyricsStyle, lyrics, onPlayPause, onPrevious, onNext, onLibrary, onQueue, onLyricsStyle, onToggleMode, onClose }: FloatingPlayerProps) {
+export function FloatingPlayer({ mode, surface, track, artworkUrl, hotColor, deepColor, playing, volume, muted, rimEnabled, lyricsStyle, lyrics, onPlayPause, onPrevious, onNext, onLibrary, onVolume, onToggleMute, onToggleRim, onLyricsStyle, futureLyrics, onToggleFutureLyrics, onToggleMode, onClose }: FloatingPlayerProps) {
   const expanded = mode === 'expanded';
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const level = muted ? 0 : volume;
+  const frameless = Boolean(desktop && surface);
+  const iconSize = frameless ? 14 : 17;
+  const VolumeIcon = level === 0 ? VolumeX : Volume2;
+  const small = frameless ? 'is-small' : '';
+  const soundButtons = (
+    <>
+      <button type="button" className={`floating-player-button ${small}`} aria-label="Volume" aria-expanded={volumeOpen} title={`Volume · ${level}%`} onClick={() => setVolumeOpen((v) => !v)}><VolumeIcon size={iconSize} /></button>
+      <button type="button" className={`floating-player-button ${small} ${rimEnabled ? 'is-on' : ''}`} aria-label="Rim light" aria-pressed={rimEnabled} title={rimEnabled ? 'Rim light: on' : 'Rim light: off'} onClick={onToggleRim}><Orbit size={iconSize} /></button>
+    </>
+  );
   const modeLabel = expanded ? 'Compact overlay' : 'Expand lyrics overlay';
   const modeButton = (
     <button type="button" className="floating-player-button" aria-label={modeLabel} title={`${modeLabel} (${MODE_SHORTCUT})`} onClick={onToggleMode}>
       {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
     </button>
   );
-  const closeButton = !surface && (
-    <button type="button" className="floating-player-button" aria-label="Close overlay" title={`Close overlay (${OVERLAY_SHORTCUT})`} onClick={onClose}>
-      <X size={16} />
+  // Chrome draws its own back and close buttons above a detached overlay.
+  const backButton = (
+    <button type="button" className="floating-player-button is-small" aria-label="Back to TV-OS" title="Back to TV-OS" onClick={focusMain}>
+      <PanelTopOpen size={14} />
+    </button>
+  );
+  const closeButton = (
+    <button type="button" className="floating-player-button is-small" aria-label="Close overlay" title={`Close overlay (${OVERLAY_SHORTCUT})`} onClick={onClose}>
+      <X size={14} />
     </button>
   );
   const content = (
     <section
-      className={`floating-player ${expanded ? 'is-expanded' : 'is-compact'} ${surface ? 'is-detached' : 'is-inline'}`}
+      className={`floating-player ${expanded ? 'is-expanded' : 'is-compact'} ${surface ? 'is-detached' : 'is-inline'} ${frameless ? 'is-frameless' : ''}`}
       style={{ '--hot': hotColor, '--deep': deepColor } as CSSProperties}
       aria-label={`${expanded ? 'Expanded' : 'Compact'} music overlay`}
     >
+      {frameless && (
+        <div className="floating-player-strip">
+          {soundButtons}
+          <span className="floating-player-strip-gap" />
+          {backButton}
+          {closeButton}
+        </div>
+      )}
       {expanded && (
         <>
           <header className="floating-player-track">
@@ -176,17 +217,38 @@ export function FloatingPlayer({ mode, surface, track, artworkUrl, hotColor, dee
           <div className="floating-player-lyrics">{lyrics}</div>
         </>
       )}
+      {volumeOpen ? (
+        <div
+          className="floating-player-controls"
+          role="group"
+          aria-label="Volume controls"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            setVolumeOpen(false);
+          }}
+        >
+          <button type="button" className="floating-player-button" aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={onToggleMute}><VolumeIcon size={17} /></button>
+          <input type="range" className="floating-player-volume" min={0} max={100} value={level} aria-label="Volume" autoFocus onChange={(event) => onVolume(Number(event.target.value))} />
+          <span className="floating-player-volume-value">{level}%</span>
+          <button type="button" className="floating-player-button" aria-label="Back to controls" title="Back to controls (Esc)" onClick={() => setVolumeOpen(false)}><Check size={17} /></button>
+        </div>
+      ) : (
         <div className="floating-player-controls" role="group" aria-label="Playback and library controls">
           <button type="button" className="floating-player-button" aria-label="Previous track" title="Previous track" disabled={!track} onClick={onPrevious}><SkipBack size={17} fill="currentColor" /></button>
           <button type="button" className="floating-player-button is-play" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'} onClick={onPlayPause}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>
           <button type="button" className="floating-player-button" aria-label="Next track" title="Next track" disabled={!track} onClick={onNext}><SkipForward size={17} fill="currentColor" /></button>
           <span className="floating-player-divider" aria-hidden="true" />
-          <button type="button" className="floating-player-button" data-library-trigger="true" aria-label="Open YouTube Music sidebar" title="YouTube Music" onClick={onLibrary}><ListMusic size={17} /></button>
-          <button type="button" className="floating-player-button" data-library-trigger="true" aria-label="Open queue" title="Queue (Q)" onClick={onQueue}><ListOrdered size={17} /></button>
+          <button type="button" className="floating-player-button" data-library-trigger="true" aria-label="Open YouTube Music sidebar" title="YouTube Music queue (M)" onClick={onLibrary}><ListMusic size={17} /></button>
+          {!frameless && soundButtons}
           <button type="button" className="floating-player-button" aria-label={`Switch lyrics style, current style ${lyricsStyle}`} title={`Switch lyrics style · ${lyricsStyle}`} disabled={!track} onClick={onLyricsStyle}><Sparkles size={17} /></button>
+          {expanded && (
+            <button type="button" className={`floating-player-button ${futureLyrics ? 'is-on' : ''}`} aria-label="Show future lyrics" aria-pressed={futureLyrics} title={`Future lyrics: ${futureLyrics ? 'on' : 'off'}`} disabled={!track} onClick={onToggleFutureLyrics}><MicVocal size={17} /></button>
+          )}
           {modeButton}
-          {closeButton}
+          {!surface && closeButton}
         </div>
+      )}
     </section>
   );
   return surface ? createPortal(content, surface.document.body) : content;

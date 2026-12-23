@@ -36,6 +36,8 @@ export function RimOverlay({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    // The canvas can live in another window (the desktop full-screen rim).
+    const view = canvas.ownerDocument.defaultView ?? window;
 
     let renderer: RimRenderer;
     try {
@@ -54,8 +56,8 @@ export function RimOverlay({
     let lastReportedBpm: number | null = null;
 
     const tick = (nowMs: number) => {
-      rafId = window.requestAnimationFrame(tick);
-      if (document.hidden) {
+      rafId = view.requestAnimationFrame(tick);
+      if (view.document.hidden) {
         lastMs = nowMs;
         return;
       }
@@ -91,10 +93,10 @@ export function RimOverlay({
         reportBpm?.(frame.bpm);
       }
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(view.devicePixelRatio || 1, 2);
       renderer.render({
-        widthPts: window.innerWidth,
-        heightPts: window.innerHeight,
+        widthPts: view.innerWidth,
+        heightPts: view.innerHeight,
         scale: dpr,
         time: frame.time,
         phase: frame.phase,
@@ -109,9 +111,9 @@ export function RimOverlay({
       });
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    rafId = view.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(rafId);
+      view.cancelAnimationFrame(rafId);
       renderer.dispose();
     };
   }, [beatDetector, bloomRef]);

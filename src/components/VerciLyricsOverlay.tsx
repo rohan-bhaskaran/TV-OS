@@ -24,7 +24,6 @@ import {
   MapPin,
   Moon,
   Music2,
-  Navigation,
   Phone,
   Plane,
   Snowflake,
@@ -44,11 +43,13 @@ import type {
 import {
   buildTimedLines,
   getActiveLyricState,
+  getUpcomingLines,
   parseLrc,
   type ActiveLyricState,
   type TimedLyricLine,
 } from '../lyrics/lrcParser';
 import {
+  FUTURE_LYRICS_STYLES,
   LYRICS_FONT_STACK,
   VERCI_STYLE_MAP,
   matchWordIcon,
@@ -59,6 +60,7 @@ import { rgbToHex, rgbToHsv } from '../rim/dominantColors';
 interface VerciLyricsOverlayProps {
   visible: boolean;
   compact?: boolean;
+  futureLyrics?: boolean;
   loading: boolean;
   lyrics: LyricsResult | null;
   track: Track;
@@ -207,17 +209,19 @@ function KaraokeGlassScene({
   timedLines,
   state,
   colors,
+  upcoming,
 }: {
   timedLines: TimedLyricLine[];
   state: ActiveLyricState;
   colors: ResolvedColors;
+  upcoming: TimedLyricLine[];
 }) {
   const active = state.activeLine;
   if (!active) return null;
 
   const idx = state.lineIndex;
   const rows: Array<{ line: TimedLyricLine; offset: number; lineIdx: number }> = [];
-  for (let offset = -1; offset <= 2; offset++) {
+  for (let offset = upcoming.length > 0 ? 0 : -1; offset <= 2; offset++) {
     const targetIdx = idx + offset;
     if (targetIdx >= 0 && targetIdx < timedLines.length) {
       rows.push({ line: timedLines[targetIdx], offset, lineIdx: targetIdx });
@@ -272,10 +276,12 @@ function CinemaSubScene({
   state,
   colors,
   track,
+  upcoming,
 }: {
   state: ActiveLyricState;
   colors: ResolvedColors;
   track: Track;
+  upcoming: TimedLyricLine[];
 }) {
   const line = state.activeLine;
   if (!line) return null;
@@ -288,7 +294,7 @@ function CinemaSubScene({
         <span>{track.title}</span>
       </div>
 
-      {state.prevLine && <p className="verci-cinema-ghost">{state.prevLine.text}</p>}
+      {state.prevLine && upcoming.length === 0 && <p className="verci-cinema-ghost">{state.prevLine.text}</p>}
 
       <p key={state.lineIndex} className="verci-cinema-main" style={{ color: colors.text }}>
         {line.words.map((w, i) => {
@@ -316,7 +322,9 @@ function CinemaSubScene({
         />
       </div>
 
-      {state.nextLine && <p className="verci-cinema-next">{state.nextLine.text}</p>}
+      {(upcoming.length > 0 ? upcoming : state.nextLine ? [state.nextLine] : []).map((next) => (
+        <p key={next.time} className="verci-cinema-next">{next.text}</p>
+      ))}
     </div>
   );
 }
@@ -324,9 +332,11 @@ function CinemaSubScene({
 function LiquidGlowScene({
   state,
   colors,
+  upcoming,
 }: {
   state: ActiveLyricState;
   colors: ResolvedColors;
+  upcoming: TimedLyricLine[];
 }) {
   const line = state.activeLine;
   if (!line) return null;
@@ -359,7 +369,9 @@ function LiquidGlowScene({
         })}
       </div>
 
-      {state.nextLine && <div className="verci-neon-next">{state.nextLine.text}</div>}
+      {(upcoming.length > 0 ? upcoming : state.nextLine ? [state.nextLine] : []).map((next) => (
+        <div key={next.time} className="verci-neon-next">{next.text}</div>
+      ))}
     </div>
   );
 }
@@ -1042,31 +1054,46 @@ function ConstellationScene({
 }
 
 /* ============================================================================
-   FAMILY 3: NATIVE DESIGN — iPhone Screens (Messages, Money, Map, Notifications)
+   FAMILY 3: NATIVE DESIGN — iPhone Screens (Messages, Money, Notifications)
    (Always uses Apple's native iOS colors per Verci specification)
    ============================================================================ */
 
-const PLACE_CUE_RE =
-  /\b(city|street|road|tokyo|california|francisco|london|paris|home|town|sky|bridge|bay|drive|highway|coast|night|avenue)\b/i;
-
-const RICH_MAP_PLACES = [
-  'Shibuya Crossing, Tokyo',
-  'Marina Bay, Singapore',
-  'Golden Gate, San Francisco',
-  'SoHo, New York',
-  'Sunset Blvd, Los Angeles',
-];
+/** The line being sung. Words appear as they are sung, or start dim when singing along. */
+function NativeActiveWords({
+  line,
+  wordIndex,
+  showAll,
+}: {
+  line: TimedLyricLine;
+  wordIndex: number;
+  showAll: boolean;
+}) {
+  return line.words.map((w, wi) => {
+    const sung = wi <= wordIndex;
+    if (!sung && !showAll) return null;
+    return (
+      <span
+        key={wi}
+        className={`verci-imsg-word ${wi === wordIndex ? 'is-fresh' : ''} ${sung ? '' : 'is-ahead'}`}
+      >
+        {showAll ? w.text : `${w.text} `}
+      </span>
+    );
+  });
+}
 
 function NativeMessagesScene({
   timedLines,
   state,
+  upcoming,
 }: {
   timedLines: TimedLyricLine[];
   state: ActiveLyricState;
+  upcoming: TimedLyricLine[];
 }) {
   if (state.lineIndex < 0) return null;
 
-  const start = Math.max(0, state.lineIndex - 4);
+  const start = Math.max(0, state.lineIndex - (upcoming.length > 0 ? 1 : 4));
   const windowLines = timedLines.slice(start, state.lineIndex + 1);
 
   // Alternate sender groups of 1-2 lines so consecutive lines stack with authentic tails
@@ -1084,74 +1111,23 @@ function NativeMessagesScene({
         const nextSameSender =
           absIdx < state.lineIndex && senderOf(absIdx + 1) === sender;
         const hasTail = !nextSameSender;
-        const isMapCard =
-          absIdx > 0 &&
-          (PLACE_CUE_RE.test(line.text) || absIdx % 7 === 4) &&
-          line.words.length >= 3;
-
-        if (isMapCard) {
-          const place = RICH_MAP_PLACES[absIdx % RICH_MAP_PLACES.length];
-          return (
-            <div
-              key={`${absIdx}-map`}
-              className={`verci-imsg-row is-${sender} ${isCurrent ? 'is-entering-card' : ''}`}
-            >
-              <div className="verci-imsg-map-card">
-                <div className="verci-imsg-map-thumb">
-                  <svg viewBox="0 0 260 88" className="verci-imsg-map-svg" role="presentation">
-                    <rect width="260" height="88" fill="#17202b" />
-                    <path d="M 0 24 L 260 18 M 0 58 L 260 66 M 62 0 L 50 88 M 150 0 L 166 88 M 220 0 L 210 88" stroke="#263445" strokeWidth="5" />
-                    <path d="M 28 68 Q 92 48, 134 38 T 224 22" fill="none" stroke="#0a84ff" strokeWidth="4" strokeLinecap="round" />
-                    <circle cx="224" cy="22" r="7" fill="#bf5af2" stroke="#ffffff" strokeWidth="2" />
-                  </svg>
-                  <span className="verci-imsg-map-badge">Maps</span>
-                </div>
-                <div className="verci-imsg-map-body">
-                  <div className="verci-imsg-text">
-                    {isCurrent
-                      ? line.words.map((w, wi) =>
-                          wi <= state.wordIndex ? (
-                            <span
-                              key={wi}
-                              className={`verci-imsg-word ${wi === state.wordIndex ? 'is-fresh' : ''}`}
-                            >
-                              {w.text}{' '}
-                            </span>
-                          ) : null
-                        )
-                      : line.text}
-                  </div>
-                  <div className="verci-imsg-map-sub">
-                    <Navigation size={11} />
-                    <span>{place}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        }
-
         return (
           <div key={absIdx} className={`verci-imsg-row is-${sender}`}>
             <div
               className={`verci-imsg-bubble is-${sender} ${hasTail ? 'has-tail' : ''} ${isCurrent ? 'is-active' : ''}`}
             >
               {isCurrent
-                ? line.words.map((w, wi) =>
-                    wi <= state.wordIndex ? (
-                      <span
-                        key={wi}
-                        className={`verci-imsg-word ${wi === state.wordIndex ? 'is-fresh' : ''}`}
-                      >
-                        {w.text}{' '}
-                      </span>
-                    ) : null
-                  )
+                  ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
                 : line.text}
             </div>
           </div>
         );
       })}
+      {upcoming.map((line, i) => (
+        <div key={line.time} className={`verci-imsg-row is-${senderOf(state.lineIndex + 1 + i)}`}>
+          <div className={`verci-imsg-bubble is-upcoming is-${senderOf(state.lineIndex + 1 + i)}`}>{line.text}</div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1160,14 +1136,16 @@ function NativeMoneyScene({
   timedLines,
   state,
   track,
+  upcoming,
 }: {
   timedLines: TimedLyricLine[];
   state: ActiveLyricState;
   track: Track;
+  upcoming: TimedLyricLine[];
 }) {
   if (state.lineIndex < 0) return null;
 
-  const start = Math.max(0, state.lineIndex - 3);
+  const start = Math.max(0, state.lineIndex - (upcoming.length > 0 ? 0 : 3));
   const windowLines = timedLines.slice(start, state.lineIndex + 1).reverse();
   const runningBalance = (124.5 + (state.lineIndex + 1) * 7.25).toFixed(2);
 
@@ -1200,16 +1178,7 @@ function NativeMoneyScene({
               <div className="verci-money-meta">
                 <div className="verci-money-title">
                   {isCurrent
-                    ? line.words.map((w, wi) =>
-                        wi <= state.wordIndex ? (
-                          <span
-                            key={wi}
-                            className={`verci-imsg-word ${wi === state.wordIndex ? 'is-fresh' : ''}`}
-                          >
-                            {w.text}{' '}
-                          </span>
-                        ) : null
-                      )
+                  ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
                     : line.text}
                 </div>
                 <div className="verci-money-sub">
@@ -1222,112 +1191,17 @@ function NativeMoneyScene({
             </div>
           );
         })}
-      </div>
-    </div>
-  );
-}
-
-const SF_WAYPOINTS = [
-  { name: 'Golden Gate Bridge', x: 118, y: 84 },
-  { name: 'Presidio Overlook', x: 176, y: 128 },
-  { name: 'Palace of Fine Arts', x: 248, y: 112 },
-  { name: "Fisherman's Wharf", x: 356, y: 102 },
-  { name: 'Coit Tower', x: 422, y: 132 },
-  { name: 'Chinatown Gate', x: 432, y: 186 },
-  { name: 'Embarcadero Pier', x: 516, y: 170 },
-  { name: 'Market Street', x: 446, y: 232 },
-  { name: 'Alamo Square', x: 320, y: 244 },
-  { name: 'Mission Dolores', x: 368, y: 314 },
-  { name: 'Twin Peaks', x: 238, y: 322 },
-  { name: 'Golden Gate Park', x: 146, y: 236 },
-];
-
-function NativeMapScene({ state }: { state: ActiveLyricState }) {
-  const line = state.activeLine;
-  if (!line || state.lineIndex < 0) return null;
-
-  const wpIndex = state.lineIndex % SF_WAYPOINTS.length;
-  const activeWp = SF_WAYPOINTS[wpIndex];
-  const visited = SF_WAYPOINTS.slice(0, wpIndex + 1);
-  const routePoints = visited.map((p) => `${p.x},${p.y}`).join(' ');
-
-  return (
-    <div className="verci-sf-map-card">
-      <div className="verci-sf-map-topbar">
-        <span className="verci-sf-map-chip">
-          <Navigation size={12} />
-          <span>San Francisco Walk · {activeWp.name}</span>
-        </span>
-        <span className="verci-sf-map-brand">Apple Maps</span>
-      </div>
-
-      <div className="verci-sf-map-canvas">
-        <svg viewBox="0 0 640 380" className="verci-sf-svg" role="presentation">
-          {/* SF Bay & Pacific water */}
-          <rect width="640" height="380" fill="#0d1c2e" />
-          {/* San Francisco peninsula landmass */}
-          <path
-            d="M 74 370 L 74 120 Q 126 74, 240 82 L 380 78 Q 470 96, 542 162 L 560 370 Z"
-            fill="#182230"
-            stroke="#243448"
-            strokeWidth="2"
-          />
-          {/* Parks (Golden Gate Park + Presidio) */}
-          <rect x="108" y="216" width="150" height="36" rx="10" fill="#17342b" />
-          <path d="M 118 106 L 230 96 L 220 144 L 122 146 Z" fill="#17342b" />
-          {/* Dark street grid */}
-          <g stroke="#263547" strokeWidth="1.5" opacity="0.72">
-            <line x1="90" y1="168" x2="520" y2="168" />
-            <line x1="90" y1="214" x2="540" y2="214" />
-            <line x1="90" y1="268" x2="540" y2="268" />
-            <line x1="90" y1="318" x2="540" y2="318" />
-            <line x1="180" y1="90" x2="180" y2="365" />
-            <line x1="268" y1="88" x2="268" y2="365" />
-            <line x1="356" y1="88" x2="356" y2="365" />
-            <line x1="444" y1="112" x2="444" y2="365" />
-          </g>
-
-          {/* Walking route polyline */}
-          {visited.length > 1 && (
-            <polyline
-              points={routePoints}
-              fill="none"
-              stroke="#0a84ff"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{ filter: 'drop-shadow(0 0 8px rgba(10, 132, 255, 0.7))' }}
-            />
-          )}
-
-          {/* Previous pins */}
-          {visited.slice(0, -1).map((p, idx) => (
-            <circle key={idx} cx={p.x} cy={p.y} r="4.5" fill="#64d2ff" stroke="#0b1320" strokeWidth="1.5" />
-          ))}
-
-          {/* Active pulsing SF walking pin */}
-          <circle cx={activeWp.x} cy={activeWp.y} r="18" fill="#0a84ff" fillOpacity="0.24" />
-          <circle cx={activeWp.x} cy={activeWp.y} r="8" fill="#0a84ff" stroke="#ffffff" strokeWidth="2.5" />
-        </svg>
-
-        {/* Lyric Pin Callout Pill */}
-        <div className="verci-sf-callout">
-          <span className="verci-sf-pin-dot">
-            <MapPin size={15} />
-          </span>
-          <div className="verci-sf-callout-text">
-            {line.words.map((w, wi) =>
-              wi <= state.wordIndex ? (
-                <span
-                  key={wi}
-                  className={`verci-imsg-word ${wi === state.wordIndex ? 'is-fresh' : ''}`}
-                >
-                  {w.text}{' '}
-                </span>
-              ) : null
-            )}
+        {upcoming.map((line) => (
+          <div key={line.time} className="verci-money-card is-upcoming">
+            <div className="verci-money-avatar is-slate">
+              <WordIcon icon={matchWordIcon(line.text) ?? 'coins'} size={18} color="#ffffff" />
+            </div>
+            <div className="verci-money-meta">
+              <div className="verci-money-title">{line.text}</div>
+              <div className="verci-money-sub">Up next</div>
+            </div>
           </div>
-        </div>
+        ))}
       </div>
     </div>
   );
@@ -1337,14 +1211,16 @@ function NativeNotificationsScene({
   timedLines,
   state,
   track,
+  upcoming,
 }: {
   timedLines: TimedLyricLine[];
   state: ActiveLyricState;
   track: Track;
+  upcoming: TimedLyricLine[];
 }) {
   if (state.lineIndex < 0) return null;
 
-  const start = Math.max(0, state.lineIndex - 3);
+  const start = Math.max(0, state.lineIndex - (upcoming.length > 0 ? 0 : 3));
   const stack = timedLines.slice(start, state.lineIndex + 1).reverse();
 
   return (
@@ -1386,22 +1262,27 @@ function NativeNotificationsScene({
                 </div>
                 <div className="verci-notif-body">
                   {isTop
-                    ? line.words.map((w, wi) =>
-                        wi <= state.wordIndex ? (
-                          <span
-                            key={wi}
-                            className={`verci-imsg-word ${wi === state.wordIndex ? 'is-fresh' : ''}`}
-                          >
-                            {w.text}{' '}
-                          </span>
-                        ) : null
-                      )
+                  ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
                     : line.text}
                 </div>
               </div>
             </div>
           );
         })}
+        {upcoming.map((line) => (
+          <div key={line.time} className="verci-notif-card is-upcoming">
+            <div className="verci-notif-app-icon">
+              <WordIcon icon={matchWordIcon(line.text) ?? 'music'} size={17} color="#ffffff" />
+            </div>
+            <div className="verci-notif-content">
+              <div className="verci-notif-head">
+                <span className="verci-notif-sender">{track.artist}</span>
+                <span className="verci-notif-time">up next</span>
+              </div>
+              <div className="verci-notif-body">{line.text}</div>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -1429,11 +1310,13 @@ function MusicalWaitingScene({
   colors,
   mode,
   nextCueInSec,
+  upcoming = [],
 }: {
   isPlaying: boolean;
   colors: ResolvedColors;
   mode: 'waiting' | 'instrumental' | 'loading';
   nextCueInSec: number | null;
+  upcoming?: TimedLyricLine[];
 }) {
   const imminent = nextCueInSec !== null && nextCueInSec <= 2.6;
   const label =
@@ -1481,6 +1364,12 @@ function MusicalWaitingScene({
         <span className="verci-wait-dot" style={{ backgroundColor: colors.highlight }} />
         <span>{label}</span>
       </div>
+
+      {upcoming.length > 0 && (
+        <div className="verci-wait-upcoming">
+          {upcoming.map((line) => <p key={line.time}>{line.text}</p>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -1495,6 +1384,7 @@ const VISUAL_ATTACK_LEAD_SEC = 0.12;
 export function VerciLyricsOverlay({
   visible,
   compact = false,
+  futureLyrics = false,
   loading,
   lyrics,
   track,
@@ -1620,6 +1510,9 @@ export function VerciLyricsOverlay({
   const fontStack = meta.usesNativeColors ? LYRICS_FONT_STACK.sf_pro : LYRICS_FONT_STACK[font];
   const clampedScale = Math.max(0.75, Math.min(1.55, size));
 
+  const showFuture = futureLyrics && FUTURE_LYRICS_STYLES.includes(style);
+  const upcoming = showFuture ? getUpcomingLines(timedLines, lyricState.lineIndex) : [];
+
   const renderStyleScene = () => {
     if (loading) {
       return (
@@ -1676,17 +1569,18 @@ export function VerciLyricsOverlay({
           colors={colors}
           mode="waiting"
           nextCueInSec={lyricState.nextCueInSec}
+          upcoming={upcoming}
         />
       );
     }
 
     switch (style) {
       case 'karaoke_glass':
-        return <KaraokeGlassScene timedLines={timedLines} state={lyricState} colors={colors} />;
+        return <KaraokeGlassScene upcoming={upcoming} timedLines={timedLines} state={lyricState} colors={colors} />;
       case 'cinema_sub':
-        return <CinemaSubScene state={lyricState} colors={colors} track={track} />;
+        return <CinemaSubScene upcoming={upcoming} state={lyricState} colors={colors} track={track} />;
       case 'liquid_glow':
-        return <LiquidGlowScene state={lyricState} colors={colors} />;
+        return <LiquidGlowScene upcoming={upcoming} state={lyricState} colors={colors} />;
       case 'vinyl_sleeve':
         return (
           <VinylSleeveScene
@@ -1715,14 +1609,12 @@ export function VerciLyricsOverlay({
       case 'constellation':
         return <ConstellationScene state={lyricState} colors={colors} />;
       case 'native_messages':
-        return <NativeMessagesScene timedLines={timedLines} state={lyricState} />;
+        return <NativeMessagesScene upcoming={upcoming} timedLines={timedLines} state={lyricState} />;
       case 'native_money':
-        return <NativeMoneyScene timedLines={timedLines} state={lyricState} track={track} />;
-      case 'native_map':
-        return <NativeMapScene state={lyricState} />;
+        return <NativeMoneyScene upcoming={upcoming} timedLines={timedLines} state={lyricState} track={track} />;
       case 'native_notifications':
         return (
-          <NativeNotificationsScene timedLines={timedLines} state={lyricState} track={track} />
+          <NativeNotificationsScene upcoming={upcoming} timedLines={timedLines} state={lyricState} track={track} />
         );
     }
   };
@@ -1730,7 +1622,7 @@ export function VerciLyricsOverlay({
   return (
     <div
       ref={overlayRef}
-      className={`verci-overlay style-${style}${compact ? ' is-compact-lyrics' : ''}`}
+      className={`verci-overlay style-${style}${compact ? ' is-compact-lyrics' : ''}${showFuture ? ' is-future-lyrics' : ''}`}
       aria-live="polite"
       aria-label="Synced lyrics overlay"
       style={

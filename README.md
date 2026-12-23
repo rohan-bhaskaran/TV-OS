@@ -7,7 +7,7 @@ Ambient OLED YouTube Music player with an Apple Liquid-Glass interface, WebGL2 s
 1. **WebGL2 Rim Shader & Smart Styles** (`src/rim/rimShader.ts`, `src/rim/smartRimStyle.ts`): enhanced GLSL ES 3.00 port of Lumn's `Lumn.Rim.hlsl` with an incandescent inner edge highlight, OLED anti-banding dither, 10 styles (`Ambient`, `Aurora`, `Prism`, `Horizon Glow`, `Corner Halos`, `Orbit`, `Dual Orbit`, `Pulse`, `Side Curtains`, `Wave`), and automatic per-track style selection.
 2. **Hi-Res Album Art & Liquid Wave Backdrop** (`src/rim/dominantColors.ts`, `src/backdrop/mirroredArtShader.ts`, `src/components/MotionArtworkView.tsx`): fetches up to `2000x2000` Apple catalog covers, `1200x1200` YouTube Music art, and `maxresdefault` fallbacks, rendered at up to 2x HiDPI with WebGL2 mipmaps, Contrast Adaptive Sharpening, and 4 animated backdrop modes (`Liquid Wave`, `Aurora Silk`, `Beat Pulse`, `Studio Crisp`).
 3. **Real-Time Beat Sync** (`src/audio/beatDetector.ts`): Web Audio FFT bass onset detector with running median BPM estimation and drop-bloom envelope using browser tab/system audio (`getDisplayMedia`, never microphone).
-4. **Synced Lyrics Overlay** (`src/components/VerciLyricsOverlay.tsx`, `src/lyrics/verciCatalog.ts`): fetches live LRC lyrics from `https://lrclib.net` and renders 17 animated styles across 4 families (`Aesthetic & Cinema`: Apple Glass, Cinema, Neon Aura, Vinyl Card; plus Kinetic Type, Motion Scenes, and iOS Screens) and 7 fonts with Bluetooth delay sync nudges.
+4. **Synced Lyrics Overlay** (`src/components/VerciLyricsOverlay.tsx`, `src/lyrics/verciCatalog.ts`): fetches live LRC lyrics from `https://lrclib.net` and renders 16 animated styles across 4 families (`Aesthetic & Cinema`: Apple Glass, Cinema, Neon Aura, Vinyl Card; plus Kinetic Type, Motion Scenes, and iOS Screens) and 7 fonts with Bluetooth delay sync nudges.
 5. **Liquid-Glass YouTube Music Browser** (`src/components/LibraryPanel.tsx`): album-tinted frosted glass drawer with instant search + live autocomplete, direct `music.youtube.com` / YouTube URL resolution, curated mood mixes, Listen Again history, Now Playing spotlight, Quick Picks radio, Up Next queue with Shuffle/Repeat/Endless Autoplay, and Google-connected Liked Songs & Playlists.
 6. **Dual Control Layouts** (`src/App.tsx`, `src/components/MacSettingsPopover.tsx`): switch between horizontal bottom controls and a MacBook Lockscreen vertical liquid-glass control rail with a vertical volume capsule.
 7. **Secure Google OAuth 2.0 + PKCE BFF** (`server/oauth.ts`, `server/tokenStore.ts`):
@@ -18,7 +18,7 @@ Ambient OLED YouTube Music player with an Apple Liquid-Glass interface, WebGL2 s
 
 ## Keyboard Shortcuts
 
-Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `Q` and `Alt + Shift + M` also work in the floating player.
+Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `M` and `Alt + Shift + M` also work in the floating player.
 
 | Shortcut | Action |
 | --- | --- |
@@ -27,14 +27,14 @@ Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `
 | `→` | Seek forward 15 seconds |
 | `L` | Toggle full-screen synced lyrics overlay (expands artwork if collapsed) |
 | `E` | Expand / collapse full-bleed album artwork |
-| `M` | Open / close YouTube Music drawer |
+| `M` | Open / close YouTube Music, starting on the queue |
 | `S` | Open / close TV-OS Settings popover |
 | `O` | Open or close the floating player |
-| `Q` | Open or close the playback queue |
 | `Shift + O` | Toggle horizontal controls vs. vertical MacBook Lockscreen rail |
 | `Alt + Shift + M` | Switch between compact and expanded floating player |
 | `R` | Cycle WebGL2 Rim Light style across all 10 styles and `Auto` |
-| `Y` | Cycle synced lyrics style across all 17 styles and `Auto` |
+| `Y` | Cycle synced lyrics style across all 16 styles and `Auto` |
+| `N` | Show or hide the next two lyric lines (future lyrics) |
 | `B` | Cycle full-screen artwork animation (`Liquid Wave`, `Aurora Silk`, `Beat Pulse`, `Studio Crisp`) |
 | `F` | Toggle browser fullscreen |
 | `Esc` | Dismiss overlays in order: Volume → Settings → YouTube Music → Full-bleed artwork |
@@ -73,6 +73,21 @@ Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `
    npm run dev
    ```
    Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Search, mood mixes, radio suggestions, and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
+
+## Desktop shell (optional)
+
+`desktop/main.cjs` runs the same app in Electron. It adds two things a browser does not allow: an overlay with no title bar, and a click-through rim over the whole screen. The screen rim shows while the overlay is open, its rim button is on, and the main window is closed or minimised.
+
+```bash
+npm run build
+npx electron desktop/main.cjs
+```
+
+## Landing page
+
+`npm run landing` builds the page in `landing/` and serves it at `http://localhost:4190`. Visit and download counts are at `/stats`. The name, download link and demo songs are set in `landing/site.ts`.
+
+To host it, run `landing/server.mjs` on Node 22.13 or later with `STATS_KEY` set to a stats password and `DATA_DIR` on a disk that persists. Set `TRUST_PROXY=1` when it is behind a proxy.
 
 ## Verification
 
