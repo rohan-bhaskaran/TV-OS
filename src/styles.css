@@ -1469,7 +1469,7 @@ body,
 
 /* A1. APPLE GLASS — spatial Apple Music live lyrics with focal blur & word sweep */
 .verci-apple-stage {
-  width: min(920px, 88vw);
+  width: min(920px, calc(88vw / var(--verci-scale, 1)));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2192,7 +2192,7 @@ body,
   font-weight: 700;
 }
 
-/* 10. NATIVE DESIGN (Messages) — iOS Messages thread + rich Apple Maps cards */
+/* 10. NATIVE DESIGN (Messages) — iOS Messages thread */
 .verci-messages-thread {
   width: min(560px, 90vw);
   display: flex;
@@ -2305,74 +2305,6 @@ body,
   }
 }
 
-.verci-imsg-map-card {
-  width: 280px;
-  border-radius: 18px;
-  overflow: hidden;
-  background: rgba(38, 38, 40, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.56);
-  animation: imsgCardTiltIn 0.42s var(--spring);
-}
-
-@keyframes imsgCardTiltIn {
-  from {
-    opacity: 0;
-    filter: blur(4px);
-    transform: translateY(18px) scale(0.92) rotate(-3deg);
-  }
-  to {
-    opacity: 1;
-    filter: blur(0);
-    transform: translateY(0) scale(1) rotate(0deg);
-  }
-}
-
-.verci-imsg-map-thumb {
-  position: relative;
-  height: 88px;
-}
-
-.verci-imsg-map-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.verci-imsg-map-badge {
-  position: absolute;
-  left: 9px;
-  bottom: 7px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.62);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.verci-imsg-map-body {
-  padding: 10px 13px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.verci-imsg-text {
-  font-size: 15.5px;
-  font-weight: 600;
-  color: #ffffff;
-  line-height: 1.3;
-}
-
-.verci-imsg-map-sub {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.58);
-}
-
 /* 11. NATIVE DESIGN MONEY (Mac) — Apple Cash / Wallet payment feed */
 .verci-money-shell {
   width: min(540px, 90vw);
@@ -2477,87 +2409,6 @@ body,
 
 .verci-money-amount.is-credit {
   color: #30d158;
-}
-
-/* 12. NATIVE DESIGN MAP (Mac) — Walk across San Francisco */
-.verci-sf-map-card {
-  width: min(640px, 86vw);
-  border-radius: 26px;
-  overflow: hidden;
-  background: rgba(13, 24, 38, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(24px);
-}
-
-.verci-sf-map-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 11px 16px;
-  background: rgba(15, 22, 34, 0.88);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.verci-sf-map-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #64d2ff;
-}
-
-.verci-sf-map-brand {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.verci-sf-map-canvas {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 8;
-}
-
-.verci-sf-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.verci-sf-callout {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 14px;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 12px 15px;
-  border-radius: 16px;
-  background: rgba(22, 24, 30, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(22px);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
-}
-
-.verci-sf-pin-dot {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #0a84ff;
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.verci-sf-callout-text {
-  font-size: 17px;
-  font-weight: 600;
-  color: #ffffff;
-  line-height: 1.28;
 }
 
 /* 13. NATIVE DESIGN NOTIFICATIONS (Mac) — Lock-screen notifications, stacks & widgets */
@@ -4286,4 +4137,382 @@ body,
   .ytm-tab span:not(.ytm-badge) {
     display: none;
   }
+}
+
+/* Floating player: the detached and in-app surfaces share the same controls. */
+.floating-player-window {
+  background: #09090d;
+}
+
+.floating-player {
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--hot) 24%, #17171d), color-mix(in srgb, var(--deep) 19%, #0b0b10) 78%);
+  overflow: hidden;
+}
+
+.floating-player.is-expanded { container-type: size; }
+
+.floating-player.is-detached {
+  width: 100%;
+  height: 100%;
+}
+
+.floating-player.is-inline {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 43;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: var(--glass-specular), 0 16px 44px rgba(0, 0, 0, 0.6);
+}
+
+.floating-player.is-inline.is-compact {
+  width: min(304px, calc(100vw - 24px));
+}
+
+.floating-player.is-inline.is-expanded {
+  width: min(clamp(240px, 23vw, 480px), calc(100vw - 24px));
+  height: min(clamp(280px, 48vh, 600px), calc(100vh - 24px));
+  min-width: min(220px, calc(100vw - 24px));
+  min-height: min(180px, calc(100vh - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  resize: both;
+}
+
+.floating-player-controls {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 6px;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+}
+
+.floating-player.is-expanded .floating-player-controls {
+  height: auto;
+  flex: 0 0 auto;
+}
+
+.floating-player-button {
+  display: grid;
+  place-items: center;
+  flex: 0 1 34px;
+  min-width: 24px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.floating-player-button:hover,
+.floating-player-button:focus-visible {
+  background: var(--glass-btn-hover);
+  border-color: var(--glass-border);
+}
+
+.floating-player-button:disabled { opacity: 0.35; cursor: default; }
+
+.floating-player-button:focus-visible {
+  outline: 2px solid var(--apple-blue);
+  outline-offset: -2px;
+}
+
+.floating-player-button.is-play {
+  background: color-mix(in srgb, var(--hot) 24%, var(--glass-btn));
+  border-color: color-mix(in srgb, var(--hot) 45%, var(--glass-border));
+  border-radius: 50%;
+}
+
+.floating-player-button.is-small { flex-basis: 26px; min-width: 22px; height: 26px; }
+
+.floating-player-strip {
+  display: flex;
+  flex: 0 0 28px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 0;
+}
+
+.floating-player-strip .floating-player-button { flex: 0 0 26px; height: 24px; }
+.floating-player-strip-gap { flex: 1; }
+
+.floating-player.is-frameless .floating-player-controls { min-height: 0; }
+.floating-player.is-frameless.is-compact .floating-player-controls { flex: 1; height: auto; }
+
+/* Desktop shell: there is no title bar, so any empty part of the overlay moves it. */
+.floating-player.is-frameless { -webkit-app-region: drag; }
+.floating-player.is-frameless button,
+.floating-player.is-frameless input { -webkit-app-region: no-drag; }
+
+.floating-player-button.is-on { color: color-mix(in srgb, var(--hot) 55%, white); background: color-mix(in srgb, var(--hot) 20%, transparent); }
+
+.floating-player-volume {
+  flex: 1;
+  min-width: 0;
+  accent-color: color-mix(in srgb, var(--hot) 60%, white);
+  cursor: pointer;
+}
+
+.floating-player-volume:focus-visible { outline: 1px solid color-mix(in srgb, var(--hot) 45%, transparent); outline-offset: 4px; border-radius: 6px; }
+
+.floating-player-volume-value {
+  width: 38px;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.floating-player-divider {
+  width: 1px;
+  height: 22px;
+  flex: 0 0 1px;
+  margin: 0 2px;
+  background: var(--glass-border);
+}
+
+.floating-player-track {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 12px 8px;
+  text-align: center;
+}
+
+.floating-player-poster {
+  display: grid;
+  place-items: center;
+  width: clamp(56px, min(31cqw, 24cqh), 126px);
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--glass-border);
+  background: rgba(0, 0, 0, 0.24);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38), 0 0 25px -8px var(--hot);
+}
+
+.floating-player-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.floating-player-track-text {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.floating-player-track-text h2,
+.floating-player-track-text p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.floating-player-track-text h2 { font-size: clamp(14px, 5cqw, 19px); font-weight: 700; }
+.floating-player-track-text p { font-size: 12px; color: var(--ink-2); margin-top: 3px; }
+
+@container (max-height: 315px) {
+  .floating-player-track { flex-direction: row; text-align: left; gap: 10px; padding: 8px; }
+  .floating-player-poster { width: clamp(40px, 22cqh, 68px); border-radius: 8px; }
+}
+
+.floating-player-lyrics {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+}
+
+.verci-overlay.is-compact-lyrics {
+  position: absolute;
+  inset: 0;
+  padding: 8px;
+  z-index: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.is-compact-lyrics .verci-scale-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.is-compact-lyrics .verci-ship-wall,
+.is-compact-lyrics .verci-visual-stack { gap: 4px; max-width: 90cqw; }
+.is-compact-lyrics .verci-ship-word,
+.is-compact-lyrics .verci-visual-row,
+.is-compact-lyrics .verci-fisheye-pill,
+.is-compact-lyrics .verci-plain-line {
+  font-size: clamp(13px, min(8cqw, 10cqh), 34px);
+  overflow-wrap: anywhere;
+  max-width: 82cqw;
+  text-align: center;
+}
+
+.is-compact-lyrics .verci-visual-row,
+.is-compact-lyrics .verci-fisheye-pill { gap: 5px; }
+.is-compact-lyrics .verci-fisheye-lens { width: 94cqw; min-height: 0; }
+.is-compact-lyrics .verci-fisheye-stack { gap: 8px; }
+.is-compact-lyrics .verci-fisheye-slot { min-height: 32px; }
+.is-compact-lyrics .verci-fisheye-slot.is-active { transform: scale(1.1); }
+.is-compact-lyrics .verci-music-wait { gap: 8px; padding: 16px; }
+.is-compact-lyrics .verci-wait-halos { transform: translate(-50%, -56%) scale(0.6); }
+.is-compact-lyrics .verci-wait-bars { height: 48px; gap: 5px; padding: 0; }
+.is-compact-lyrics .verci-wait-bar { width: 6px; height: 48px; }
+.is-compact-lyrics .verci-code-shell { width: 94cqw; padding: 12px; gap: 8px; border-radius: 12px; }
+.is-compact-lyrics .verci-code-line { gap: 6px; min-width: 0; }
+.is-compact-lyrics .verci-code-gutter { font-size: 10px; }
+.is-compact-lyrics .verci-code-comment,
+.is-compact-lyrics .verci-code-muted { font-size: 11px; }
+.is-compact-lyrics .verci-code-tokens { font-size: clamp(13px, 6cqw, 24px); min-width: 0; overflow-wrap: anywhere; }
+.is-compact-lyrics .verci-svg-stage { width: 100%; height: 100%; min-height: 0; }
+.is-compact-lyrics .verci-messages-thread,
+.is-compact-lyrics .verci-money-shell,
+.is-compact-lyrics .verci-notif-shell { width: 94cqw; max-height: 92cqh; overflow: hidden; }
+.is-compact-lyrics .verci-messages-thread { gap: 6px; padding: 8px; mask-image: none; }
+.is-compact-lyrics .verci-imsg-bubble { padding: 8px 12px; font-size: clamp(13px, 5cqw, 18px); }
+.is-compact-lyrics .verci-notif-card { padding: 8px; }
+.is-compact-lyrics .verci-apple-stage,
+.is-compact-lyrics .verci-cinema-stage,
+.is-compact-lyrics .verci-neon-stage { width: 92cqw; padding: 4px; gap: 6px; }
+.is-compact-lyrics .verci-apple-line,
+.is-compact-lyrics .verci-cinema-main,
+.is-compact-lyrics .verci-neon-line { font-size: clamp(14px, min(7cqw, 12cqh), 30px); overflow-wrap: anywhere; }
+.is-compact-lyrics .verci-apple-line.is-far { display: none; }
+.is-compact-lyrics .verci-cinema-meta { font-size: 9px; gap: 5px; letter-spacing: 0.12em; }
+.is-compact-lyrics .verci-cinema-ghost,
+.is-compact-lyrics .verci-cinema-next,
+.is-compact-lyrics .verci-neon-next { font-size: clamp(11px, 4.5cqw, 16px); }
+.is-compact-lyrics .verci-neon-echo { font-size: clamp(17px, 9cqw, 38px); filter: blur(10px); }
+.is-compact-lyrics .verci-vinyl-card { width: 92cqw; max-height: 95cqh; padding: 8px; gap: 6px; border-radius: 13px; overflow: hidden; }
+.is-compact-lyrics .verci-vinyl-head { padding-bottom: 4px; gap: 6px; }
+.is-compact-lyrics .verci-vinyl-disc { width: 24px; height: 24px; }
+.is-compact-lyrics .verci-vinyl-active { font-size: clamp(14px, 6cqw, 24px); }
+.is-compact-lyrics .verci-vinyl-prev,
+.is-compact-lyrics .verci-vinyl-next { font-size: 11px; }
+.verci-compact-caption { flex: 0 0 auto; padding: 7px; font-size: clamp(14px, 5cqw, 20px); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+
+/* Future lyrics: the current line stays bright, the next two sit below it, softer. */
+.is-future-lyrics .verci-apple-line.is-next { opacity: 0.74; filter: none; transform: scale(0.8); }
+.is-future-lyrics .verci-apple-line.is-far { opacity: 0.54; filter: blur(0.3px); transform: scale(0.72); }
+.is-future-lyrics .verci-cinema-next,
+.is-future-lyrics .verci-neon-next { font-size: clamp(22px, 2.7vw, 36px); line-height: 1.25; color: rgba(255, 255, 255, 0.62); filter: blur(0.3px); text-shadow: 0 6px 24px rgba(0, 0, 0, 0.7); }
+.is-future-lyrics .verci-cinema-next + .verci-cinema-next,
+.is-future-lyrics .verci-neon-next + .verci-neon-next { opacity: 0.68; }
+.is-future-lyrics .verci-neon-word.is-upcoming { opacity: 0.5; filter: none; }
+.is-future-lyrics .verci-imsg-word { margin-right: 0.26em; }
+.verci-imsg-word.is-ahead { opacity: 0.5; }
+.verci-imsg-bubble.is-upcoming { opacity: 0.62; font-size: 19px; box-shadow: none; }
+.verci-imsg-row:last-child > .verci-imsg-bubble.is-upcoming { opacity: 0.45; }
+.verci-money-card.is-upcoming,
+.verci-notif-card.is-upcoming { opacity: 0.68; transform: scale(0.96); }
+.verci-money-card.is-upcoming:last-child,
+.verci-notif-card.is-upcoming:last-child { opacity: 0.5; transform: scale(0.92); }
+/* Fade in to their own dim level: the shared pop-in would flash them at full brightness first. */
+@keyframes verciUpcomingIn { from { opacity: 0; } }
+.verci-imsg-bubble.is-upcoming,
+.verci-money-card.is-upcoming,
+.verci-notif-card.is-upcoming { animation: verciUpcomingIn 0.34s ease; }
+.is-compact-lyrics.is-future-lyrics .verci-messages-thread { padding-top: 6px; gap: 6px; }
+.verci-wait-upcoming { margin-top: 22px; display: grid; gap: 8px; text-align: center; font-size: clamp(20px, 2.4vw, 32px); font-weight: 600; line-height: 1.25; color: rgba(255, 255, 255, 0.7); text-shadow: 0 6px 24px rgba(0, 0, 0, 0.7); }
+.verci-wait-upcoming p + p { opacity: 0.62; }
+
+.is-compact-lyrics.is-future-lyrics .verci-apple-line.is-far { display: block; }
+.is-compact-lyrics.is-future-lyrics .verci-apple-stage { gap: 2px; }
+.is-compact-lyrics.is-future-lyrics .verci-cinema-meta,
+.is-compact-lyrics.is-future-lyrics .verci-notif-widget,
+.is-compact-lyrics.is-future-lyrics .verci-money-header { display: none; }
+.is-compact-lyrics.is-future-lyrics .verci-cinema-next,
+.is-compact-lyrics.is-future-lyrics .verci-neon-next,
+.is-compact-lyrics .verci-wait-upcoming { font-size: clamp(12px, min(5cqw, 8cqh), 20px); }
+.is-compact-lyrics .verci-wait-upcoming { margin-top: 4px; gap: 3px; }
+.is-compact-lyrics .verci-imsg-bubble.is-upcoming { font-size: clamp(12px, 4.4cqw, 16px); }
+.is-compact-lyrics .verci-money-card.is-upcoming,
+.is-compact-lyrics .verci-notif-card.is-upcoming { align-items: center; padding: 5px 8px; }
+.is-compact-lyrics .verci-money-card.is-upcoming .verci-money-sub,
+.is-compact-lyrics .verci-notif-card.is-upcoming .verci-notif-head { display: none; }
+.is-compact-lyrics .verci-money-card { padding: 8px; }
+.is-compact-lyrics .verci-money-avatar,
+.is-compact-lyrics .verci-notif-app-icon { width: 28px; height: 28px; }
+.is-compact-lyrics .is-upcoming .verci-money-avatar,
+.is-compact-lyrics .is-upcoming .verci-notif-app-icon { width: 22px; height: 22px; }
+.is-compact-lyrics .is-upcoming .verci-money-title,
+.is-compact-lyrics .is-upcoming .verci-notif-body { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Keep the dashboard usable in resized and restored desktop windows. */
+@media (max-width: 720px), (max-height: 660px) {
+  .dashboard-stage { padding: 16px 16px 72px; }
+  .dashboard-stage.is-full-bleed-stage { padding-bottom: 72px; }
+  .mac-dashboard, .mac-controls-stack { gap: 10px; min-width: 0; }
+  .mac-art-bezel:not(.is-hidden-source) { width: min(390px, 46vh, calc(100vw - 32px)); height: min(390px, 46vh, calc(100vw - 32px)); padding: 6px; border-radius: 23px; }
+  .mac-art-inner { border-radius: 17px; }
+  .mac-track-heading { max-width: 100%; min-width: 0; }
+  .mac-track-heading h1 { font-size: clamp(15px, 4vw, 21px); }
+  .mac-track-heading p { font-size: 12px; }
+  .mac-transport { gap: 7px; }
+  .mac-hover-timeline { width: min(320px, 100%); transform: none; opacity: 1; }
+  .mac-lyrics-pill { height: 30px; padding: 0 12px; }
+  .mac-bottom-dock { bottom: 12px; max-width: calc(100vw - 16px); gap: 6px; }
+  .mac-bottom-dock .glass-circle-btn { width: 34px; height: 34px; flex: 0 0 auto; }
+  .mac-settings-pill { height: 34px; padding: 0 12px; }
+  .mac-lockscreen-rail { display: none; }
+  .mac-transport-wrap.is-docked-side { max-height: 76px; margin-top: 0; opacity: 1; visibility: visible; pointer-events: auto; filter: none; transform: none; }
+  .mac-popover { bottom: 58px; max-height: calc(100vh - 70px); max-width: calc(100vw - 16px); }
+  .ytm-sheet { top: auto; right: 8px; left: auto; bottom: 58px; width: min(384px, calc(100vw - 16px)); height: min(560px, calc(100vh - 70px)); border-radius: 16px; }
+  .verci-overlay:not(.is-compact-lyrics) { inset: 0 0 148px; padding: 8px; }
+}
+
+@media (max-width: 420px) {
+  .mac-bottom-dock { gap: 3px; }
+  .mac-bottom-dock .mac-orientation-button { display: none; }
+  .mac-bottom-dock .glass-circle-btn { width: 30px; height: 30px; }
+  .mac-bottom-dock .glass-circle-btn svg { width: 15px; height: 15px; }
+  .mac-settings-pill { height: 30px; padding: 0 8px; font-size: 11px; }
+  .mac-transport .size-sm { width: 34px; height: 34px; }
+  .mac-transport .size-md { width: 39px; height: 39px; }
+  .mac-transport .size-lg { width: 48px; height: 48px; }
+  .ytm-header { padding: 8px; gap: 5px; }
+  .ytm-brand { gap: 5px; }
+  .ytm-brand-name { font-size: 12px; }
+  .ytm-user-name { max-width: 60px; }
+  .ytm-tabs { overflow-x: auto; scrollbar-width: none; }
+  .ytm-tab { flex-shrink: 0; }
+}
+
+@media (max-height: 520px) and (min-width: 480px) {
+  .dashboard-stage:not(.is-full-bleed-stage) .mac-dashboard { flex-direction: row; justify-content: center; max-width: 720px; gap: 18px; }
+  .dashboard-stage:not(.is-full-bleed-stage) .mac-art-bezel { flex-shrink: 0; width: min(35vw, calc(100vh - 100px)); height: min(35vw, calc(100vh - 100px)); }
+  .mac-controls-stack { flex: 1; }
+}
+
+@media (max-height: 520px) and (max-width: 479px) {
+  .mac-art-bezel:not(.is-hidden-source) { width: min(42vw, max(0px, calc(100vh - 240px))); height: min(42vw, max(0px, calc(100vh - 240px))); }
+}
+
+@media (max-height: 300px) and (max-width: 479px) {
+  .mac-art-bezel:not(.is-hidden-source) { display: none; }
+  .dashboard-stage { padding: 8px 8px 48px; }
+  .mac-bottom-dock { bottom: 8px; }
+  .mac-track-heading h1 { -webkit-line-clamp: 1; }
+  .mac-controls-stack { gap: 5px; }
+  .ytm-sheet { bottom: 44px; height: min(560px, calc(100vh - 56px)); }
 }

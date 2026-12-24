@@ -40,7 +40,6 @@ export type LyricsStyle =
   | 'constellation'
   | 'native_messages'
   | 'native_money'
-  | 'native_map'
   | 'native_notifications';
 
 export type LyricsFont =
@@ -74,6 +73,7 @@ export interface LumnSettings {
   ambientColor: string; // hex #rrggbb
   ambientColor2: string; // hex #rrggbb
   lyricsEnabled: boolean;
+  futureLyrics: boolean; // show the next lines under the current one
   lyricsFont: LyricsFont;
   lyricsSize: number; // 0.70..1.45 (default 1.0)
   lyricsMatchAlbumColor: boolean;
@@ -101,6 +101,7 @@ export const DEFAULT_SETTINGS: LumnSettings = {
   ambientColor: '#ff3d33',
   ambientColor2: '#7333e6',
   lyricsEnabled: true,
+  futureLyrics: false,
   lyricsFont: 'sf_pro',
   lyricsSize: 1.15,
   lyricsMatchAlbumColor: true,

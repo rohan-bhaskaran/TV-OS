@@ -267,6 +267,18 @@ export function getActiveLyricState(
   };
 }
 
+/** The next lines after the current one. Works before the first line too (lineIndex -1). */
+export function getUpcomingLines(
+  timedLines: TimedLyricLine[],
+  lineIndex: number,
+  count = 2
+): TimedLyricLine[] {
+  return timedLines
+    .slice(lineIndex + 1)
+    .filter((line) => line.text.trim())
+    .slice(0, count);
+}
+
 /** Extracts an 11-char YouTube video ID from youtube.com, music.youtube.com, or youtu.be URLs. */
 export function extractYouTubeVideoId(input: string): string | null {
   const trimmed = input.trim();

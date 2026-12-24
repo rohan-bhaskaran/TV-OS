@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimedLines, extractYouTubeVideoId, getActiveLyricState, parseLrc } from './lrcParser';
 import {
+  buildTimedLines,
+  extractYouTubeVideoId,
+  getActiveLyricState,
+  getUpcomingLines,
+  parseLrc,
+} from './lrcParser';
+import {
+  FUTURE_LYRICS_STYLES,
   LYRICS_FONTS,
   VERCI_STYLES,
   chooseSmartLyricsStyle,
   matchWordIcon,
+  toFutureLyricsStyle,
 } from './verciCatalog';
 import type { RimPalette, Track } from '../types';
 
@@ -30,14 +38,13 @@ const makeTrack = (overrides: Partial<Track>): Track => ({
 });
 
 describe('Verci & Aesthetic catalog completeness', () => {
-  it('includes all 17 styles (4 Aesthetic & Cinema + 13 Verci) and marks the 3 macOS-only Native variants', () => {
-    expect(VERCI_STYLES).toHaveLength(17);
+  it('includes all 16 styles (4 Aesthetic & Cinema + 12 Verci) and marks the 2 macOS-only Native variants', () => {
+    expect(VERCI_STYLES).toHaveLength(16);
     const windowsStyles = VERCI_STYLES.filter((s) => !s.macOnly);
     const macOnlyStyles = VERCI_STYLES.filter((s) => s.macOnly);
     expect(windowsStyles).toHaveLength(14);
     expect(macOnlyStyles.map((s) => s.id)).toEqual([
       'native_money',
-      'native_map',
       'native_notifications',
     ]);
     expect(LYRICS_FONTS).toHaveLength(7);
@@ -100,6 +107,26 @@ describe('Word-level lyric timing engine', () => {
     expect(timed[0].words.map((w) => w.text)).toEqual(['Fire', 'in', 'the', 'sky']);
     expect(timed[0].words[1].start).toBeCloseTo(5.8, 2);
     expect(getActiveLyricState(timed, 6.3, 0).wordIndex).toBe(2);
+  });
+});
+
+describe('Future lyrics', () => {
+  const timed = buildTimedLines(parseLrc('[00:10.00] One\n[00:14.00] Two\n[00:18.00] Three'), 60);
+  const texts = (index: number) => getUpcomingLines(timed, index).map((l) => l.text);
+
+  it('returns at most the next two lines, including before the first line', () => {
+    expect(texts(-1)).toEqual(['One', 'Two']);
+    expect(texts(0)).toEqual(['Two', 'Three']);
+    expect(texts(1)).toEqual(['Three']);
+    expect(texts(2)).toEqual([]);
+  });
+
+  it('keeps supported styles and swaps every other style for a supported one', () => {
+    for (const { id } of VERCI_STYLES) {
+      const next = toFutureLyricsStyle(id);
+      expect(FUTURE_LYRICS_STYLES).toContain(next);
+      if (FUTURE_LYRICS_STYLES.includes(id)) expect(next).toBe(id);
+    }
   });
 });
 

@@ -5,9 +5,11 @@ import {
   Disc3,
   Images,
   ListMusic,
+  MicVocal,
   MessageSquareQuote,
   Orbit,
   Pause,
+  PictureInPicture2,
   Play,
   RotateCcw,
   RotateCw,
@@ -32,11 +34,14 @@ import {
   type RimStyle,
   type Track,
 } from './types';
+import { desktop, focusMain } from './desktop';
 import { RimOverlay } from './components/RimOverlay';
+import { ScreenRim } from './components/ScreenRim';
 import { MirroredArtBackdrop } from './components/MirroredArtBackdrop';
 import { MotionArtworkView } from './components/MotionArtworkView';
 import { VerciLyricsOverlay } from './components/VerciLyricsOverlay';
-import { LibraryPanel } from './components/LibraryPanel';
+import { LibraryPanel, type LibraryTab } from './components/LibraryPanel';
+import { FloatingPlayer, useFloatingPlayer } from './components/FloatingPlayer';
 import { MacSettingsPopover } from './components/MacSettingsPopover';
 import { GlassCircleButton } from './components/glass/GlassCircleButton';
 import { GlassHoverSlider } from './components/glass/GlassHoverSlider';
@@ -50,7 +55,14 @@ import {
   chooseSmartBackdropStyle,
 } from './backdrop/smartBackdropStyle';
 import { deduplicateArtworksVisually } from './backdrop/artworkDedupe';
-import { chooseSmartLyricsStyle, VERCI_STYLES, VERCI_STYLE_LABELS } from './lyrics/verciCatalog';
+import {
+  chooseSmartLyricsFont,
+  chooseSmartLyricsStyle,
+  FUTURE_LYRICS_STYLES,
+  toFutureLyricsStyle,
+  VERCI_STYLES,
+  VERCI_STYLE_LABELS,
+} from './lyrics/verciCatalog';
 import { BeatDetector } from './audio/beatDetector';
 
 const RIM_STYLE_ORDER: RimStyle[] = [
@@ -143,7 +155,7 @@ export function App() {
   // Ephemeral manual overrides (never saved to localStorage; reset on song change)
   const [manualRimStyle, setManualRimStyle] = useState<RimStyle | null>(null);
   const [manualBackdropStyle, setManualBackdropStyle] = useState<BackdropStyle | null>(null);
-  const [manualLyricsStyle, setManualLyricsStyle] = useState<LyricsStyle | null>(null);
+  const [pickedLyricsStyle, setManualLyricsStyle] = useState<LyricsStyle | null>(null);
   const [manualLyricsFont, setManualLyricsFont] = useState<LyricsFont | null>(null);
 
   // macOS Lumn UI surfaces
@@ -151,6 +163,20 @@ export function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('home');
+  const openLibrary = useCallback((tab: LibraryTab) => {
+    setLibraryTab(tab);
+    setLibraryOpen(true);
+    setSettingsOpen(false);
+  }, []);
+  const openQueue = useCallback(() => openLibrary('queue'), [openLibrary]);
+  const toggleLibrary = useCallback(() => {
+    if (libraryOpen) setLibraryOpen(false);
+    else openQueue();
+  }, [libraryOpen, openQueue]);
+  const floating = useFloatingPlayer(openQueue);
+  const [mainHidden, setMainHidden] = useState(false);
+  useEffect(() => desktop?.onMainHidden(setMainHidden), []);
   const [styleToast, setStyleToast] = useState<string | null>(null);
   const styleToastTimerRef = useRef<number | null>(null);
 
@@ -678,8 +704,7 @@ export function App() {
 
   const togglePlay = useCallback(() => {
     if (!currentTrack) {
-      setLibraryOpen(true);
-      setSettingsOpen(false);
+      openLibrary('home');
       return;
     }
     setPlayerError(null);
@@ -688,7 +713,7 @@ export function App() {
     } else {
       playerRef.current?.play();
     }
-  }, [currentTrack, isPlaying]);
+  }, [currentTrack, isPlaying, openLibrary]);
 
   const scrubBy = useCallback(
     (deltaSec: number) => {
@@ -748,7 +773,8 @@ export function App() {
   const accent3Hex = rgbToHex(palette.accents[2]);
 
   const effectiveDuration = duration || currentTrack?.duration || 1;
-  const showRim = settings.rimEnabled && (!isFullscreen || settings.showOverFullscreen);
+  const showScreenRim = settings.rimEnabled && floating.open && mainHidden;
+  const showRim = !showScreenRim && settings.rimEnabled && (!isFullscreen || settings.showOverFullscreen);
   const showLyricsOverlay = Boolean(currentTrack) && albumExpanded && settings.lyricsEnabled;
   const backdropVisible = Boolean(currentTrack) && albumExpanded;
   const backdropDim = showLyricsOverlay ? 0.24 : 0.04;
@@ -774,7 +800,7 @@ export function App() {
   );
 
   // Smartly auto-pick Verci lyrics style across all 13 Mac & Windows styles
-  const smartLyrics = useMemo(
+  const pickedSmartLyrics = useMemo(
     () =>
       displayTrack
         ? chooseSmartLyricsStyle({
@@ -787,6 +813,21 @@ export function App() {
         : { style: 'ship' as LyricsStyle, font: 'sf_pro' as LyricsFont, reason: 'Ready for lyrics' },
     [displayTrack, palette, bpm, lyrics?.syncedLyrics, lyrics?.plainLyrics, lyrics?.instrumental]
   );
+
+  // Future lyrics only works in some styles. Swap the others here, without changing what the
+  // user picked, so their style comes back when they turn it off.
+  const { futureLyrics } = settings;
+  const manualLyricsStyle =
+    pickedLyricsStyle && futureLyrics ? toFutureLyricsStyle(pickedLyricsStyle) : pickedLyricsStyle;
+  const smartLyrics = useMemo(() => {
+    const style = toFutureLyricsStyle(pickedSmartLyrics.style);
+    if (!futureLyrics || !displayTrack || style === pickedSmartLyrics.style) return pickedSmartLyrics;
+    return {
+      style,
+      font: chooseSmartLyricsFont(style, displayTrack, palette, bpm),
+      reason: 'Closest style with future lyrics',
+    };
+  }, [futureLyrics, pickedSmartLyrics, displayTrack, palette, bpm]);
 
   // Smartly auto-pick studio Artwork FX from song cues, tempo, palette, and motion video state
   const activeHasMotionVideo = hasMotionVideo && allowMotionForActiveArtwork;
@@ -828,9 +869,11 @@ export function App() {
     showNotice(label);
   }, [manualRimStyle, smartRim.style, settings.rimEnabled, updateSettings, showNotice]);
 
-  const cycleLyricsStyle = useCallback(() => {
+  const cycleLyricsStyle = useCallback((showInMain = true) => {
     if (!currentTrack) return;
-    const order = VERCI_STYLES.map((s) => s.id);
+    const order = VERCI_STYLES.map((s) => s.id).filter(
+      (id) => !futureLyrics || FUTURE_LYRICS_STYLES.includes(id)
+    );
     let nextManual: LyricsStyle | null;
     if (manualLyricsStyle === null) {
       const smartIdx = order.indexOf(smartLyrics.style);
@@ -841,8 +884,10 @@ export function App() {
       nextManual = order[nextIdx] === smartLyrics.style ? null : order[nextIdx];
     }
     setManualLyricsStyle(nextManual);
-    if (!albumExpanded) setAlbumExpanded(true);
-    if (!settings.lyricsEnabled) updateSettings({ lyricsEnabled: true });
+    if (showInMain) {
+      if (!albumExpanded) setAlbumExpanded(true);
+      if (!settings.lyricsEnabled) updateSettings({ lyricsEnabled: true });
+    }
 
     const label = nextManual
       ? `Lyrics · ${VERCI_STYLE_LABELS[nextManual]}`
@@ -850,6 +895,7 @@ export function App() {
     showNotice(label);
   }, [
     currentTrack,
+    futureLyrics,
     manualLyricsStyle,
     smartLyrics.style,
     albumExpanded,
@@ -857,6 +903,19 @@ export function App() {
     updateSettings,
     showNotice,
   ]);
+
+  const toggleFutureLyrics = useCallback((showInMain = true) => {
+    const next = !futureLyrics;
+    if (next && showInMain) {
+      setAlbumExpanded(true);
+      updateSettings({ futureLyrics: next, lyricsEnabled: true });
+    } else {
+      updateSettings({ futureLyrics: next });
+    }
+    const current = pickedLyricsStyle ?? pickedSmartLyrics.style;
+    const shown = next ? toFutureLyricsStyle(current) : current;
+    showNotice(`Future lyrics ${next ? 'on' : 'off'} · ${VERCI_STYLE_LABELS[shown]}`);
+  }, [futureLyrics, pickedLyricsStyle, pickedSmartLyrics.style, updateSettings, showNotice]);
 
   const cycleBackdropStyle = useCallback(() => {
     let nextManual: BackdropStyle | null;
@@ -903,6 +962,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -931,11 +991,8 @@ export function App() {
           return !v;
         });
       } else if (e.key === 'm' || e.key === 'M') {
-        setLibraryOpen((v) => {
-          if (!v) setSettingsOpen(false);
-          return !v;
-        });
-      } else if (e.key === 'o' || e.key === 'O') {
+        toggleLibrary();
+      } else if (e.key.toLowerCase() === 'o' && e.shiftKey) {
         toggleOrientation();
       } else if (e.key === 'e' || e.key === 'E') {
         if (currentTrack) setAlbumExpanded((v) => !v);
@@ -943,6 +1000,8 @@ export function App() {
         cycleRimStyle();
       } else if (e.key === 'y' || e.key === 'Y') {
         if (currentTrack) cycleLyricsStyle();
+      } else if (e.key === 'n' || e.key === 'N') {
+        if (currentTrack) toggleFutureLyrics();
       } else if (e.key === 'b' || e.key === 'B') {
         if (currentTrack) cycleBackdropStyle();
       } else if (e.key === 'a' || e.key === 'A') {
@@ -963,8 +1022,10 @@ export function App() {
     scrubBy,
     toggleFullscreen,
     toggleOrientation,
+    toggleLibrary,
     cycleRimStyle,
     cycleLyricsStyle,
+    toggleFutureLyrics,
     cycleBackdropStyle,
     cycleArtwork,
     updateSettings,
@@ -973,6 +1034,11 @@ export function App() {
     libraryOpen,
     albumExpanded,
   ]);
+
+  const openFloatingLibrary = (tab: LibraryTab) => {
+    openLibrary(tab);
+    if (floating.surface) focusMain();
+  };
 
   useEffect(() => {
     return () => {
@@ -1020,6 +1086,7 @@ export function App() {
       {displayTrack && (
         <VerciLyricsOverlay
           visible={showLyricsOverlay}
+          futureLyrics={futureLyrics}
           loading={lyricsLoading}
           lyrics={lyrics}
           track={displayTrack}
@@ -1042,6 +1109,17 @@ export function App() {
       {/* Screen-edge WebGL2 Rim.hlsl Overlay with Smart Song-Driven Style */}
       {showRim && (
         <RimOverlay
+          settings={effectiveRimSettings}
+          palette={palette}
+          isPlaying={isPlaying}
+          beatDetector={beatDetector}
+          bloomRef={bloomRef}
+          onBpmChange={setBpm}
+        />
+      )}
+
+      {showScreenRim && (
+        <ScreenRim
           settings={effectiveRimSettings}
           palette={palette}
           isPlaying={isPlaying}
@@ -1209,10 +1287,7 @@ export function App() {
             type="button"
             className="mac-empty-minicard liquid-glass"
             data-library-trigger="true"
-            onClick={() => {
-              setLibraryOpen(true);
-              setSettingsOpen(false);
-            }}
+            onClick={() => openLibrary('home')}
             aria-label="Pick a song to play"
           >
             <div className="mac-empty-aurora" aria-hidden="true" />
@@ -1373,12 +1448,13 @@ export function App() {
           <GlassCircleButton
             size="sm"
             variant="glass"
+            className="mac-orientation-button"
             active={isVerticalRail}
             onClick={toggleOrientation}
             title={
               isVerticalRail
-                ? 'Switch to Horizontal Controls (O)'
-                : 'Switch to MacBook Lockscreen Vertical Controls (O)'
+                ? 'Switch to Horizontal Controls (Shift+O)'
+                : 'Switch to MacBook Lockscreen Vertical Controls (Shift+O)'
             }
             aria-label="Toggle control orientation"
           >
@@ -1389,11 +1465,24 @@ export function App() {
             size="sm"
             variant="glass"
             active={Boolean(manualLyricsStyle)}
-            onClick={cycleLyricsStyle}
+            onClick={() => cycleLyricsStyle()}
             title={`Switch Lyrics Style (${manualLyricsStyle ? VERCI_STYLE_LABELS[manualLyricsStyle] : `Auto: ${VERCI_STYLE_LABELS[smartLyrics.style]}`})`}
             aria-label="Change lyrics style"
           >
             <Sparkles size={18} />
+          </GlassCircleButton>
+
+          <GlassCircleButton
+            size="sm"
+            variant="glass"
+            active={futureLyrics}
+            disabled={!currentTrack}
+            onClick={() => toggleFutureLyrics()}
+            title={`Future lyrics: ${futureLyrics ? 'on' : 'off'} (N)`}
+            aria-label="Show future lyrics"
+            aria-pressed={futureLyrics}
+          >
+            <MicVocal size={18} />
           </GlassCircleButton>
 
           <GlassCircleButton
@@ -1426,13 +1515,8 @@ export function App() {
             variant="glass"
             active={libraryOpen}
             data-library-trigger="true"
-            onClick={() => {
-              setLibraryOpen((v) => {
-                if (!v) setSettingsOpen(false);
-                return !v;
-              });
-            }}
-            title="YouTube Music Library (M)"
+            onClick={toggleLibrary}
+            title="YouTube Music (M)"
             aria-label="YouTube Music Library"
           >
             <ListMusic size={18} />
@@ -1451,6 +1535,18 @@ export function App() {
             aria-label="Switch artwork source"
           >
             <Images size={18} />
+          </GlassCircleButton>
+
+          <GlassCircleButton
+            size="sm"
+            variant="glass"
+            active={floating.open}
+            onClick={() => void floating.toggle()}
+            title="Floating overlay (O)"
+            aria-label="Toggle floating player overlay"
+            aria-pressed={floating.open}
+          >
+            <PictureInPicture2 size={18} />
           </GlassCircleButton>
 
           <GlassCircleButton
@@ -1503,6 +1599,8 @@ export function App() {
       {/* Sleek Embedded YouTube Music Liquid-Glass Sheet */}
       <LibraryPanel
         open={libraryOpen}
+        tab={libraryTab}
+        onTabChange={setLibraryTab}
         auth={auth}
         currentTrack={displayTrack}
         isPlaying={isPlaying}
@@ -1534,6 +1632,60 @@ export function App() {
         onLogout={handleLogout}
         onClose={() => setLibraryOpen(false)}
       />
+
+      {floating.open && (
+        <FloatingPlayer
+          mode={floating.mode}
+          surface={floating.surface}
+          track={displayTrack}
+          artworkUrl={proxiedArtwork}
+          hotColor={rgbToHex(palette.hot)}
+          deepColor={rgbToHex(palette.deep)}
+          playing={isPlaying}
+          lyricsStyle={VERCI_STYLE_LABELS[effectiveLyricsStyle]}
+          onPlayPause={() => displayTrack ? togglePlay() : openFloatingLibrary('home')}
+          onPrevious={() => stepTrack(-1)}
+          onNext={() => stepTrack(1)}
+          onLibrary={() => openFloatingLibrary('queue')}
+          volume={volume}
+          muted={muted}
+          rimEnabled={settings.rimEnabled}
+          onVolume={(nextVol) => {
+            setMuted(false);
+            setVolume(nextVol);
+          }}
+          onToggleMute={() => setMuted((m) => !m)}
+          onToggleRim={() => updateSettings({ rimEnabled: !settings.rimEnabled })}
+          onLyricsStyle={() => cycleLyricsStyle(false)}
+          futureLyrics={futureLyrics}
+          onToggleFutureLyrics={() => toggleFutureLyrics(false)}
+          onToggleMode={floating.toggleMode}
+          onClose={floating.close}
+          lyrics={displayTrack ? (
+            <VerciLyricsOverlay
+              visible
+              compact
+              futureLyrics={futureLyrics}
+              loading={lyricsLoading}
+              lyrics={lyrics}
+              track={displayTrack}
+              palette={palette}
+              style={effectiveLyricsStyle}
+              font={effectiveLyricsFont}
+              size={1}
+              matchAlbumColor={settings.lyricsMatchAlbumColor}
+              textColor={settings.lyricsTextColor}
+              highlightColor={settings.lyricsHighlightColor}
+              secondaryColor={settings.lyricsSecondaryColor}
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={effectiveDuration}
+              syncOffset={settings.lyricsSyncOffset}
+              getPlaybackTime={getPlaybackTime}
+            />
+          ) : null}
+        />
+      )}
     </div>
   );
 }

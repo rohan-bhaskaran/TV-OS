@@ -17,7 +17,7 @@ export interface VerciStyleMeta {
 /**
  * Complete catalog of Verci 2.0 styles:
  * - 10 cross-platform styles (macOS & Windows)
- * - 3 macOS-exclusive Native Design styles (Money, Map, Notifications)
+ * - 2 macOS-exclusive Native Design styles (Money, Notifications)
  */
 export const VERCI_STYLES: readonly VerciStyleMeta[] = [
   // Family 0: Aesthetic & Cinema (TV-OS Signatures)
@@ -156,7 +156,7 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
     palette: ['#040518', '#0E103B', '#292872', '#8775B9'],
   },
 
-  // Family 3: iOS Screens (Mac has all 4, Windows has iMessage)
+  // Family 3: iOS Screens (Mac has all 3, Windows has iMessage)
   {
     id: 'native_messages',
     label: 'iMessage',
@@ -176,16 +176,6 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
     usesNativeColors: true,
     blurb: 'The song as a run of payments, one for every line.',
     palette: ['#05150C', '#0E381F', '#1C8344', '#BDD65F'],
-  },
-  {
-    id: 'native_map',
-    label: 'City Walk',
-    family: 'native',
-    familyLabel: 'iOS Screens',
-    macOnly: true,
-    usesNativeColors: true,
-    blurb: 'A walk across San Francisco, with a pin for every line.',
-    palette: ['#0E1622', '#213247', '#396471', '#D9AE72'],
   },
   {
     id: 'native_notifications',
@@ -214,6 +204,30 @@ export const VERCI_STYLE_LABELS: Record<LyricsStyle, string> = VERCI_STYLES.redu
   },
   {} as Record<LyricsStyle, string>
 );
+
+/** Styles that can show the next lines under the current one, for singing along. */
+export const FUTURE_LYRICS_STYLES: readonly LyricsStyle[] = [
+  'karaoke_glass',
+  'cinema_sub',
+  'liquid_glow',
+  'native_messages',
+  'native_money',
+  'native_notifications',
+];
+
+const FUTURE_LYRICS_FALLBACK: Record<LyricsStyleFamily, LyricsStyle> = {
+  editorial: 'karaoke_glass',
+  kinetic: 'liquid_glow',
+  motion: 'cinema_sub',
+  native: 'native_messages',
+};
+
+/** Keeps a style that supports future lyrics, or returns the closest one that does. */
+export function toFutureLyricsStyle(style: LyricsStyle): LyricsStyle {
+  return FUTURE_LYRICS_STYLES.includes(style)
+    ? style
+    : FUTURE_LYRICS_FALLBACK[VERCI_STYLE_MAP[style].family];
+}
 
 /**
  * Verci's 7 typefaces (macOS names paired with Windows / cross-platform fallback stacks).
@@ -449,8 +463,6 @@ const CODESTYLE_RE =
   /\b(code|cyber|digital|glitch|robot|machine|system|data|matrix|electric|techno|computer|daft|punk|algorithm|binary|static|neon|synth)\b/i;
 const MONEY_RE =
   /\b(money|cash|dollar|rich|gold|golden|diamond|pay|paid|bank|million|billion|coin|luxury|gucci|prada|flex|bills)\b/i;
-const MAP_RE =
-  /\b(city|street|streets|drive|driving|road|highway|tokyo|california|francisco|london|paris|paris|new york|miles|map|walk|run|journey|home|away|downtown)\b/i;
 const MESSAGES_RE =
   /\b(call|text|message|phone|tell|told|say|said|talk|crush|miss|missed|sorry|hello|goodbye|love|baby|reply|letter|whisper)\b/i;
 const NOTIFICATIONS_RE =
@@ -524,9 +536,6 @@ export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDeci
   }
   if (CONSTELLATION_RE.test(metaText)) {
     return pick('constellation', 'Nocturnal / celestial atmosphere');
-  }
-  if (MAP_RE.test(metaText) && !WEB_RE.test(metaText)) {
-    return pick('native_map', 'City & journey storytelling');
   }
   if (WEB_RE.test(metaText)) {
     return pick('web', 'Dark atmospheric tension');
@@ -608,7 +617,6 @@ export function chooseSmartLyricsStyle(input: SmartLyricsInput): SmartLyricsDeci
     'visual',
     'branches',
     'native_messages',
-    'native_map',
     'native_notifications',
   ];
   const picked = balancedPool[seed % balancedPool.length];
