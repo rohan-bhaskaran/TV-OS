@@ -1,6 +1,6 @@
 {
   "name": "lumn-ytmusic",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "TV-OS — Ambient OLED Music Player with WebGL2 Rim Lighting & Synced Lyrics",
   "private": true,
   "type": "module",
