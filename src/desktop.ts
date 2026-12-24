@@ -1,5 +1,3 @@
-import type { MusicProvider } from './types';
-
 export type UpdateStatus =
   | { state: 'idle' }
   | { state: 'dev' }
@@ -17,8 +15,8 @@ export interface DesktopBridge {
   /** window.resizeTo() cannot go below 100px, which is taller than the compact overlay. */
   resizeOverlay(width: number, height: number): void;
   onMainHidden(callback: (hidden: boolean) => void): () => void;
-  openAuthLogin(provider: MusicProvider): void;
-  onAuthHandoff(callback: (payload: { token: string; provider: MusicProvider }) => void): () => void;
+  openAuthLogin(): void;
+  onAuthHandoff(callback: (payload: { token: string }) => void): () => void;
   checkForUpdates(): void;
   downloadUpdate(): void;
   installUpdate(): void;

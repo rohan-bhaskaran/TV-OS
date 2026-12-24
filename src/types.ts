@@ -23,7 +23,6 @@ export type BackdropStyle =
 export type ControlOrientation = 'horizontal' | 'vertical';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlayerPreference = 'music_first' | 'music_only' | 'any';
-export type MusicProvider = 'ytmusic' | 'spotify';
 
 export type LyricsStyle =
   | 'karaoke_glass'
@@ -86,7 +85,6 @@ export interface LumnSettings {
   backdropStyle: BackdropStyle;
   autoplayEnabled: boolean;
   playerPreference: PlayerPreference;
-  musicProvider: MusicProvider;
   showOverFullscreen: boolean;
 }
 
@@ -115,15 +113,11 @@ export const DEFAULT_SETTINGS: LumnSettings = {
   backdropStyle: 'liquid_wave',
   autoplayEnabled: true,
   playerPreference: 'music_first',
-  musicProvider: 'ytmusic',
   showOverFullscreen: true,
 };
 
 export interface Track {
-  id: string; // 11-char YouTube videoId or 'sp:<spotifyTrackId>'
-  provider?: MusicProvider;
-  uri?: string; // e.g. 'spotify:track:...'
-  playbackVideoId?: string; // Resolved YT videoId for Spotify in-app fallback
+  id: string; // 11-char YouTube videoId
   title: string;
   artist: string;
   album: string;
@@ -159,14 +153,8 @@ export interface AuthStatus {
   user: {
     name: string;
     picture?: string;
-    product?: string;
   } | null;
   redirectUri?: string;
-}
-
-export interface MultiAuthStatus {
-  ytmusic: AuthStatus;
-  spotify: AuthStatus;
 }
 
 export interface LrcLine {

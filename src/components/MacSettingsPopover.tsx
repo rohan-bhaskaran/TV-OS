@@ -15,13 +15,12 @@ import {
 import {
   DEFAULT_SETTINGS,
   type AnimationMode,
+  type AuthStatus,
   type BackdropStyle,
   type GradientMode,
   type LumnSettings,
   type LyricsFont,
   type LyricsStyle,
-  type MultiAuthStatus,
-  type MusicProvider,
   type RimStyle,
 } from '../types';
 import type { UpdateStatus } from '../desktop';
@@ -46,8 +45,7 @@ import { DualColorWheels } from './glass/DualColorWheels';
 interface MacSettingsPopoverProps {
   open: boolean;
   settings: LumnSettings;
-  auth: MultiAuthStatus;
-  spotifyDeviceName: string | null;
+  auth: AuthStatus;
   appVersion: string | null;
   updateStatus: UpdateStatus;
   smartRim: SmartRimDecision;
@@ -67,9 +65,8 @@ interface MacSettingsPopoverProps {
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
   onChange: (patch: Partial<LumnSettings>) => void;
-  onSelectProvider: (provider: MusicProvider) => void;
-  onConnectProvider: (provider: MusicProvider) => void;
-  onDisconnectProvider: (provider: MusicProvider) => void;
+  onConnect: () => void;
+  onDisconnect: () => void;
   onCheckForUpdates: () => void;
   onDownloadUpdate: () => void;
   onInstallUpdate: () => void;
@@ -88,7 +85,6 @@ export function MacSettingsPopover({
   open,
   settings,
   auth,
-  spotifyDeviceName,
   appVersion,
   updateStatus,
   smartRim,
@@ -108,9 +104,8 @@ export function MacSettingsPopover({
   onChangeVolume,
   onToggleMute,
   onChange,
-  onSelectProvider,
-  onConnectProvider,
-  onDisconnectProvider,
+  onConnect,
+  onDisconnect,
   onCheckForUpdates,
   onDownloadUpdate,
   onInstallUpdate,
@@ -159,59 +154,6 @@ export function MacSettingsPopover({
     });
   };
 
-  const renderAccountRow = (
-    provider: MusicProvider,
-    label: string,
-    accentClass: string,
-    status: MultiAuthStatus[MusicProvider],
-    extraSub?: string
-  ) => (
-    <div className={`mac-account-card ${settings.musicProvider === provider ? 'is-selected' : ''}`}>
-      <div className="mac-account-left">
-        <span className={`mac-provider-dot ${accentClass}`} aria-hidden="true" />
-        <div className="mac-account-meta">
-          <div className="mac-account-name">{label}</div>
-          <div className="mac-account-sub">
-            {status.authenticated && status.user
-              ? extraSub
-                ? `${status.user.name} · ${extraSub}`
-                : status.user.name
-              : status.configured
-                ? 'Not connected'
-                : 'Client ID needed in .env'}
-          </div>
-        </div>
-      </div>
-
-      {status.authenticated ? (
-        <button
-          type="button"
-          className="mac-account-btn is-muted"
-          onClick={() => onDisconnectProvider(provider)}
-          title={`Disconnect ${label}`}
-        >
-          <LogOut size={11} />
-          <span>Sign out</span>
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="mac-account-btn"
-          disabled={!status.configured}
-          onClick={() => onConnectProvider(provider)}
-          title={
-            status.configured
-              ? `Connect ${label}`
-              : `Configure ${provider === 'ytmusic' ? 'GOOGLE_CLIENT_ID' : 'SPOTIFY_CLIENT_ID'}`
-          }
-        >
-          <LogIn size={11} />
-          <span>Connect</span>
-        </button>
-      )}
-    </div>
-  );
-
   return (
     <aside
       ref={popoverRef}
@@ -221,53 +163,47 @@ export function MacSettingsPopover({
     >
       <div className="mac-popover-header">
         <span className="mac-popover-title">TV-OS</span>
-        <span className="mac-version-tag">
-          Ambient · {settings.musicProvider === 'spotify' ? 'Spotify' : 'YTM'}
-        </span>
+        <span className="mac-version-tag">Ambient · YTM</span>
       </div>
 
       <div className="mac-popover-body">
         <div className="mac-provider-section">
-          <div className="mac-row">
-            <span className="mac-subhead">Music Player (M)</span>
-            <span className="mac-sublabel">Active source</span>
-          </div>
+          <div className="mac-account-card is-selected">
+            <div className="mac-account-left">
+              <span className="mac-provider-dot is-ytm" aria-hidden="true" />
+              <div className="mac-account-meta">
+                <div className="mac-account-name">YouTube Music</div>
+                <div className="mac-account-sub">
+                  {auth.authenticated && auth.user
+                    ? auth.user.name
+                    : auth.configured
+                      ? 'Not connected'
+                      : 'Client ID needed in .env'}
+                </div>
+              </div>
+            </div>
 
-          <div className="mac-provider-segment" role="radiogroup" aria-label="Music player source">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.musicProvider === 'ytmusic'}
-              className={`mac-provider-seg-btn ${settings.musicProvider === 'ytmusic' ? 'is-active is-ytm' : ''}`}
-              onClick={() => onSelectProvider('ytmusic')}
-            >
-              YouTube Music
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.musicProvider === 'spotify'}
-              className={`mac-provider-seg-btn ${settings.musicProvider === 'spotify' ? 'is-active is-spotify' : ''}`}
-              onClick={() => onSelectProvider('spotify')}
-            >
-              Spotify
-            </button>
-          </div>
-
-          <div className="mac-account-stack">
-            {renderAccountRow('ytmusic', 'YouTube Music', 'is-ytm', auth.ytmusic)}
-            {renderAccountRow(
-              'spotify',
-              'Spotify',
-              'is-spotify',
-              auth.spotify,
-              spotifyDeviceName
-                ? `Connect: ${spotifyDeviceName}`
-                : auth.spotify.user?.product === 'premium'
-                  ? 'Premium'
-                  : auth.spotify.authenticated
-                    ? 'In-app audio'
-                    : undefined
+            {auth.authenticated ? (
+              <button
+                type="button"
+                className="mac-account-btn is-muted"
+                onClick={onDisconnect}
+                title="Disconnect YouTube Music"
+              >
+                <LogOut size={11} />
+                <span>Sign out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mac-account-btn"
+                disabled={!auth.configured}
+                onClick={onConnect}
+                title={auth.configured ? 'Connect YouTube Music' : 'Configure GOOGLE_CLIENT_ID'}
+              >
+                <LogIn size={11} />
+                <span>Connect</span>
+              </button>
             )}
           </div>
         </div>

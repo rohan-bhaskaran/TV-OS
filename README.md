@@ -68,12 +68,7 @@ Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `
    - Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).
    - Add authorized redirect URI: `http://127.0.0.1:4174/api/auth/callback`.
    - Paste `GOOGLE_CLIENT_ID` (and `GOOGLE_CLIENT_SECRET` if using a Web client) into `.env`.
-4. **Spotify OAuth (optional, enables Spotify switcher & library in Settings)**:
-   - Open [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) → **Create app**.
-   - Add Redirect URI: `http://127.0.0.1:4174/api/auth/spotify/callback` (Spotify requires `127.0.0.1`, not `localhost`).
-   - Paste `SPOTIFY_CLIENT_ID` into `.env` (no client secret needed; TV-OS uses PKCE `S256`).
-   - Open **Settings (`S`)** inside TV-OS to connect your account and switch the `(M)` player between **YouTube Music** and **Spotify**.
-5. Run the web app in dev:
+4. Run the web app in dev:
    ```bash
    npm run dev
    ```
@@ -81,7 +76,7 @@ Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `
 
 ## Windows Desktop App (`.exe`) & Auto-Updates
 
-TV-OS packages as a Windows NSIS installer (`TV-OS-Setup-<version>.exe`) using Electron and `electron-builder`. The desktop app runs the Express BFF in-process, stores encrypted sessions in `%APPDATA%\TV-OS\data`, supports system-browser OAuth for Google and Spotify, and checks GitHub Releases automatically for updates.
+TV-OS packages as a Windows NSIS installer (`TV-OS-Setup-<version>.exe`) using Electron and `electron-builder`. The desktop app runs the Express BFF in-process, stores encrypted sessions in `%APPDATA%\TV-OS\data`, supports system-browser Google OAuth, and checks GitHub Releases automatically for updates.
 
 Run locally in Electron:
 ```bash
@@ -98,7 +93,6 @@ npm run dist:win
 Installed TV-OS apps automatically check `https://github.com/rohan-bhaskaran/TV-OS/releases/latest/download/latest.yml` on launch and every 4 hours, then prompt users to download and restart.
 
 **One-time GitHub setup**: In your GitHub repo go to **Settings → Secrets and variables → Actions** and add:
-- `SPOTIFY_CLIENT_ID`
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET` (if using a Google Web OAuth client)
 

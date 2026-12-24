@@ -4517,56 +4517,11 @@ body,
 }
 
 
-/* ---------- Settings Provider Switcher & Connected Accounts ---------- */
+/* ---------- Settings Connected Account ---------- */
 .mac-provider-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.mac-provider-segment {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.mac-provider-seg-btn {
-  height: 30px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ink-2);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
-}
-
-.mac-provider-seg-btn:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.mac-provider-seg-btn.is-active.is-ytm {
-  background: linear-gradient(145deg, rgba(255, 55, 95, 0.34), rgba(217, 4, 41, 0.22));
-  border-color: rgba(255, 90, 120, 0.45);
-  color: #ffffff;
-}
-
-.mac-provider-seg-btn.is-active.is-spotify {
-  background: linear-gradient(145deg, rgba(30, 215, 96, 0.3), rgba(20, 155, 68, 0.2));
-  border-color: rgba(30, 215, 96, 0.48);
-  color: #ffffff;
-}
-
-.mac-account-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .mac-account-card {
@@ -4603,11 +4558,6 @@ body,
 .mac-provider-dot.is-ytm {
   background: #ff375f;
   box-shadow: 0 0 10px rgba(255, 55, 95, 0.65);
-}
-
-.mac-provider-dot.is-spotify {
-  background: #1ed760;
-  box-shadow: 0 0 10px rgba(30, 215, 96, 0.65);
 }
 
 .mac-account-meta {
@@ -4671,14 +4621,6 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-/* Spotify accent variant for LibraryPanel */
-.ytm-logo-badge.is-spotify {
-  background: linear-gradient(145deg, #1ed760, #129c43);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.45),
-    0 6px 18px rgba(30, 215, 96, 0.4);
 }
 
 .ytm-connect-pill {

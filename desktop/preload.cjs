@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('tvosDesktop', {
     ipcRenderer.on('tvos:main-hidden', listener);
     return () => ipcRenderer.removeListener('tvos:main-hidden', listener);
   },
-  openAuthLogin: (provider) => ipcRenderer.send('tvos:auth-login', provider),
+  openAuthLogin: () => ipcRenderer.send('tvos:auth-login'),
   onAuthHandoff: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('tvos:auth-handoff', listener);

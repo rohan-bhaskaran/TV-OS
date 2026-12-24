@@ -36,12 +36,10 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
         run: |
           $cfg = @{}
           if ($env:GOOGLE_CLIENT_ID) { $cfg.GOOGLE_CLIENT_ID = $env:GOOGLE_CLIENT_ID }
           if ($env:GOOGLE_CLIENT_SECRET) { $cfg.GOOGLE_CLIENT_SECRET = $env:GOOGLE_CLIENT_SECRET }
-          if ($env:SPOTIFY_CLIENT_ID) { $cfg.SPOTIFY_CLIENT_ID = $env:SPOTIFY_CLIENT_ID }
           $cfg | ConvertTo-Json | Set-Content -Path "desktop/build-config.json" -Encoding UTF8
 
       - name: Build and publish Windows NSIS installer to GitHub Releases

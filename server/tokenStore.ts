@@ -3,34 +3,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TokenSet } from './oauth.js';
 
-export type ProviderId = 'ytmusic' | 'spotify';
-
-export interface ProviderUser {
+export interface SessionUser {
   name: string;
   picture?: string;
-  product?: string;
-}
-
-export interface ProviderAccount {
-  tokens: TokenSet;
-  user: ProviderUser;
 }
 
 export interface UserSession {
   id: string;
-  ytmusic?: ProviderAccount;
-  spotify?: ProviderAccount;
+  tokens: TokenSet;
+  user: SessionUser;
   createdAt: number;
 }
 
-/** Legacy v1 single-provider shape kept for transparent migration on disk load. */
-interface LegacyUserSession {
+/** Supports loading both v1 flat sessions and prior multi-provider `{ ytmusic }` sessions. */
+interface PersistedUserSession {
   id: string;
   tokens?: TokenSet;
-  user?: ProviderUser;
-  ytmusic?: ProviderAccount;
-  spotify?: ProviderAccount;
-  createdAt: number;
+  user?: SessionUser;
+  ytmusic?: { tokens: TokenSet; user: SessionUser };
+  createdAt?: number;
 }
 
 interface EncryptedEnvelope {
@@ -64,20 +55,15 @@ export function decryptJson<T>(envelope: EncryptedEnvelope, key: Buffer): T {
   return JSON.parse(plaintext.toString('utf8')) as T;
 }
 
-function normalizeSession(raw: LegacyUserSession): UserSession {
-  const session: UserSession = {
+function normalizeSession(raw: PersistedUserSession): UserSession | null {
+  const account = raw.ytmusic ?? (raw.tokens && raw.user ? { tokens: raw.tokens, user: raw.user } : null);
+  if (!account) return null;
+  return {
     id: raw.id,
+    tokens: account.tokens,
+    user: { name: account.user.name, picture: account.user.picture },
     createdAt: raw.createdAt || Date.now(),
   };
-  if (raw.ytmusic) {
-    session.ytmusic = raw.ytmusic;
-  } else if (raw.tokens && raw.user) {
-    session.ytmusic = { tokens: raw.tokens, user: raw.user };
-  }
-  if (raw.spotify) {
-    session.spotify = raw.spotify;
-  }
-  return session;
 }
 
 export class EncryptedSessionStore {
@@ -113,8 +99,13 @@ export class EncryptedSessionStore {
     try {
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const envelope = JSON.parse(raw) as EncryptedEnvelope;
-      const entries = decryptJson<Array<[string, LegacyUserSession]>>(envelope, this.key);
-      this.sessions = new Map(entries.map(([id, sess]) => [id, normalizeSession(sess)]));
+      const entries = decryptJson<Array<[string, PersistedUserSession]>>(envelope, this.key);
+      const next = new Map<string, UserSession>();
+      for (const [id, sess] of entries) {
+        const normalized = normalizeSession(sess);
+        if (normalized) next.set(id, normalized);
+      }
+      this.sessions = next;
     } catch {
       // Corrupted or key-rotated store starts clean instead of leaking error details
       this.sessions = new Map();
@@ -128,26 +119,12 @@ export class EncryptedSessionStore {
     fs.renameSync(tmp, this.filePath);
   }
 
-  /** Creates a new session (with optional initial provider account) or attaches to an existing one. */
-  setProvider(
-    existingId: string | undefined,
-    provider: ProviderId,
-    account: ProviderAccount
-  ): UserSession {
-    let session = existingId ? this.sessions.get(existingId) : undefined;
-    if (!session) {
-      const id = crypto.randomBytes(32).toString('base64url');
-      session = { id, createdAt: Date.now() };
-      this.sessions.set(id, session);
-    }
-    session[provider] = account;
+  create(tokens: TokenSet, user: SessionUser): UserSession {
+    const id = crypto.randomBytes(32).toString('base64url');
+    const session: UserSession = { id, tokens, user, createdAt: Date.now() };
+    this.sessions.set(id, session);
     this.persist();
     return session;
-  }
-
-  /** Backwards-compatible helper for creating a YouTube Music session. */
-  create(tokens: TokenSet, user: ProviderUser): UserSession {
-    return this.setProvider(undefined, 'ytmusic', { tokens, user });
   }
 
   get(id: string | undefined): UserSession | undefined {
@@ -155,28 +132,11 @@ export class EncryptedSessionStore {
     return this.sessions.get(id);
   }
 
-  updateProviderTokens(id: string, provider: ProviderId, tokens: TokenSet): void {
-    const existing = this.sessions.get(id);
-    if (!existing || !existing[provider]) return;
-    existing[provider] = { ...existing[provider], tokens };
-    this.persist();
-  }
-
-  /** Backwards-compatible helper for updating YouTube Music tokens. */
   updateTokens(id: string, tokens: TokenSet): void {
-    this.updateProviderTokens(id, 'ytmusic', tokens);
-  }
-
-  clearProvider(id: string | undefined, provider: ProviderId): boolean {
-    if (!id) return false;
     const existing = this.sessions.get(id);
-    if (!existing || !existing[provider]) return false;
-    delete existing[provider];
-    if (!existing.ytmusic && !existing.spotify) {
-      this.sessions.delete(id);
-    }
+    if (!existing) return;
+    existing.tokens = tokens;
     this.persist();
-    return true;
   }
 
   delete(id: string | undefined): void {

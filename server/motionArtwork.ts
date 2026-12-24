@@ -48,8 +48,6 @@ const ALLOWED_STATIC_HOSTS = new Set([
   'yt3.ggpht.com',
   'mvod.itunes.apple.com',
   'coverartarchive.org',
-  'i.scdn.co',
-  'mosaic.scdn.co',
 ]);
 
 export function isAllowedMediaUrl(rawUrl: string): boolean {
@@ -66,7 +64,6 @@ export function isAllowedMediaUrl(rawUrl: string): boolean {
   if (/^[a-z0-9-]+\.mzstatic\.com$/.test(host)) return true;
   if (/^[a-z0-9-]+\.itunes\.apple\.com$/.test(host)) return true;
   if (/^(?:[a-z0-9-]+\.)*archive\.org$/.test(host)) return true;
-  if (/^[a-z0-9-]+\.(?:scdn\.co|spotifycdn\.com)$/.test(host)) return true;
   return false;
 }
 

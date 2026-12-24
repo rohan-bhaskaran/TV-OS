@@ -62,10 +62,10 @@ async function ensureServer() {
     dataDir,
     distDir,
     envOverrides,
-    onDesktopAuthHandoff: (token, provider) => {
+    onDesktopAuthHandoff: (token) => {
       showMain();
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('tvos:auth-handoff', { token, provider });
+        mainWindow.webContents.send('tvos:auth-handoff', { token });
       }
     },
   });
@@ -192,9 +192,8 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('tvos:resize-overlay', (_event, width, height) => {
     if (Number.isInteger(width) && Number.isInteger(height)) overlayWindow?.setSize(width, height);
   });
-  ipcMain.on('tvos:auth-login', (_event, provider) => {
-    const safeProvider = provider === 'spotify' ? 'spotify' : 'ytmusic';
-    const loginUrl = `http://127.0.0.1:${PORT}/api/auth/${safeProvider}/login?desktop=1`;
+  ipcMain.on('tvos:auth-login', () => {
+    const loginUrl = `http://127.0.0.1:${PORT}/api/auth/login?desktop=1`;
     void shell.openExternal(loginUrl);
   });
 
