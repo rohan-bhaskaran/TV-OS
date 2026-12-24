@@ -1,7 +1,9 @@
 node_modules/
 dist/
 dist-server/
+release/
 .env
 .env.local
 .data/
+desktop/build-config.json
 *.log

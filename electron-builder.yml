@@ -1,0 +1,28 @@
+appId: com.rohanbhaskaran.tvos
+productName: TV-OS
+copyright: Copyright © 2026 TV-OS
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-server/**/*
+  - desktop/**/*
+  - package.json
+  - "!desktop/generate-icon.mjs"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: desktop/icon.ico
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  artifactName: TV-OS-Setup-${version}.${ext}
+publish:
+  - provider: github
+    owner: rohan-bhaskaran
+    repo: TV-OS
+    releaseType: release

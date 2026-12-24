@@ -4515,3 +4515,305 @@ body,
   .mac-controls-stack { gap: 5px; }
   .ytm-sheet { bottom: 44px; height: min(560px, calc(100vh - 56px)); }
 }
+
+
+/* ---------- Settings Provider Switcher & Connected Accounts ---------- */
+.mac-provider-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mac-provider-segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.mac-provider-seg-btn {
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.mac-provider-seg-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.mac-provider-seg-btn.is-active.is-ytm {
+  background: linear-gradient(145deg, rgba(255, 55, 95, 0.34), rgba(217, 4, 41, 0.22));
+  border-color: rgba(255, 90, 120, 0.45);
+  color: #ffffff;
+}
+
+.mac-provider-seg-btn.is-active.is-spotify {
+  background: linear-gradient(145deg, rgba(30, 215, 96, 0.3), rgba(20, 155, 68, 0.2));
+  border-color: rgba(30, 215, 96, 0.48);
+  color: #ffffff;
+}
+
+.mac-account-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mac-account-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.mac-account-card.is-selected {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.mac-account-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mac-provider-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.mac-provider-dot.is-ytm {
+  background: #ff375f;
+  box-shadow: 0 0 10px rgba(255, 55, 95, 0.65);
+}
+
+.mac-provider-dot.is-spotify {
+  background: #1ed760;
+  box-shadow: 0 0 10px rgba(30, 215, 96, 0.65);
+}
+
+.mac-account-meta {
+  min-width: 0;
+}
+
+.mac-account-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.mac-account-sub {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 145px;
+}
+
+.mac-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.9);
+  color: #0b0b10;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s var(--spring), background 0.15s ease, opacity 0.15s ease;
+}
+
+.mac-account-btn:hover:not(:disabled) {
+  transform: scale(1.03);
+}
+
+.mac-account-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mac-account-btn.is-muted {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+}
+
+.mac-account-btn.is-muted:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.mac-update-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Spotify accent variant for LibraryPanel */
+.ytm-logo-badge.is-spotify {
+  background: linear-gradient(145deg, #1ed760, #129c43);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    0 6px 18px rgba(30, 215, 96, 0.4);
+}
+
+.ytm-connect-pill {
+  border: none;
+  cursor: pointer;
+}
+
+/* ---------- Auto-Update Liquid-Glass Prompt ---------- */
+.tvos-update-prompt {
+  position: fixed;
+  top: 22px;
+  right: 24px;
+  z-index: 60;
+  width: min(332px, calc(100vw - 40px));
+  padding: 13px 14px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(14, 14, 20, 0.86));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 24px 60px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(36px) saturate(1.8);
+  -webkit-backdrop-filter: blur(36px) saturate(1.8);
+  animation: popIn 0.22s var(--spring);
+}
+
+.tvos-update-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tvos-update-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(10, 132, 255, 0.36), rgba(94, 92, 230, 0.28));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.tvos-update-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.tvos-update-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.tvos-update-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  line-height: 1.35;
+}
+
+.tvos-update-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tvos-update-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.tvos-update-bar {
+  margin-top: 7px;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.tvos-update-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0a84ff, #5e5ce6);
+  transition: width 0.2s ease;
+}
+
+.tvos-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tvos-update-btn {
+  flex: 1;
+  height: 31px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s var(--spring);
+}
+
+.tvos-update-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
+}
+
+.tvos-update-btn.is-primary {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #09090d;
+  font-weight: 700;
+}
+
+.tvos-update-btn.is-primary:hover {
+  background: rgba(255, 255, 255, 0.92);
+}

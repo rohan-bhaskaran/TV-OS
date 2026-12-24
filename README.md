@@ -63,24 +63,56 @@ Shortcuts work while TV-OS is focused, outside text inputs and dropdowns. `O`, `
    ```bash
    cp .env.example .env
    ```
-3. Create a Google Cloud OAuth 2.0 Client (optional, needed for Liked Songs and Playlists):
+3. **YouTube Music OAuth (optional, needed for Liked Songs and Playlists)**:
    - Open Google Cloud Console → **APIs & Services → Library** → enable **YouTube Data API v3**.
    - Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).
    - Add authorized redirect URI: `http://127.0.0.1:4174/api/auth/callback`.
    - Paste `GOOGLE_CLIENT_ID` (and `GOOGLE_CLIENT_SECRET` if using a Web client) into `.env`.
-4. Run the app:
+4. **Spotify OAuth (optional, enables Spotify switcher & library in Settings)**:
+   - Open [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) → **Create app**.
+   - Add Redirect URI: `http://127.0.0.1:4174/api/auth/spotify/callback` (Spotify requires `127.0.0.1`, not `localhost`).
+   - Paste `SPOTIFY_CLIENT_ID` into `.env` (no client secret needed; TV-OS uses PKCE `S256`).
+   - Open **Settings (`S`)** inside TV-OS to connect your account and switch the `(M)` player between **YouTube Music** and **Spotify**.
+5. Run the web app in dev:
    ```bash
    npm run dev
    ```
-   Open `http://localhost:5173` (use `localhost` rather than `127.0.0.1` so YouTube Music embeds allow playback). Search, mood mixes, radio suggestions, and pasting any `music.youtube.com` URL work immediately even before adding OAuth credentials.
+   Open `http://localhost:5173`.
 
-## Desktop shell (optional)
+## Windows Desktop App (`.exe`) & Auto-Updates
 
-`desktop/main.cjs` runs the same app in Electron. It adds two things a browser does not allow: an overlay with no title bar, and a click-through rim over the whole screen. The screen rim shows while the overlay is open, its rim button is on, and the main window is closed or minimised.
+TV-OS packages as a Windows NSIS installer (`TV-OS-Setup-<version>.exe`) using Electron and `electron-builder`. The desktop app runs the Express BFF in-process, stores encrypted sessions in `%APPDATA%\TV-OS\data`, supports system-browser OAuth for Google and Spotify, and checks GitHub Releases automatically for updates.
 
+Run locally in Electron:
 ```bash
-npm run build
-npx electron desktop/main.cjs
+npm run desktop
+```
+
+Build a local Windows `.exe` installer (output in `release/`):
+```bash
+npm run dist:win
+```
+
+### How to Publish Updates
+
+Installed TV-OS apps automatically check `https://github.com/rohan-bhaskaran/TV-OS/releases/latest/download/latest.yml` on launch and every 4 hours, then prompt users to download and restart.
+
+**One-time GitHub setup**: In your GitHub repo go to **Settings → Secrets and variables → Actions** and add:
+- `SPOTIFY_CLIENT_ID`
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET` (if using a Google Web OAuth client)
+
+**Publish a new version** (triggers `.github/workflows/release.yml` automatically):
+```bash
+npm version patch              # bumps package.json (e.g. 1.0.0 -> 1.0.1) and creates tag v1.0.1
+git push origin main --follow-tags
+```
+GitHub Actions builds `TV-OS-Setup-<version>.exe`, `.blockmap`, and `latest.yml` on `windows-latest` and publishes the GitHub Release automatically.
+
+**Alternative local publish** (without GitHub Actions):
+```powershell
+$env:GH_TOKEN = "<your-github-personal-access-token>"
+npm run release:win
 ```
 
 ## Landing page

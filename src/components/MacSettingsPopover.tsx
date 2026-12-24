@@ -2,8 +2,12 @@ import { useEffect, useRef } from 'react';
 import {
   Activity,
   ChevronsUpDown,
+  Download,
+  LogIn,
+  LogOut,
   Minus,
   Plus,
+  RefreshCw,
   RotateCcw,
   Volume2,
   VolumeX,
@@ -16,8 +20,11 @@ import {
   type LumnSettings,
   type LyricsFont,
   type LyricsStyle,
+  type MultiAuthStatus,
+  type MusicProvider,
   type RimStyle,
 } from '../types';
+import type { UpdateStatus } from '../desktop';
 import { RIM_STYLE_LABELS, type SmartRimDecision } from '../rim/smartRimStyle';
 import {
   BACKDROP_STYLE_LABELS,
@@ -39,6 +46,10 @@ import { DualColorWheels } from './glass/DualColorWheels';
 interface MacSettingsPopoverProps {
   open: boolean;
   settings: LumnSettings;
+  auth: MultiAuthStatus;
+  spotifyDeviceName: string | null;
+  appVersion: string | null;
+  updateStatus: UpdateStatus;
   smartRim: SmartRimDecision;
   manualRimStyle: RimStyle | null;
   smartBackdrop: SmartBackdropDecision;
@@ -56,6 +67,12 @@ interface MacSettingsPopoverProps {
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
   onChange: (patch: Partial<LumnSettings>) => void;
+  onSelectProvider: (provider: MusicProvider) => void;
+  onConnectProvider: (provider: MusicProvider) => void;
+  onDisconnectProvider: (provider: MusicProvider) => void;
+  onCheckForUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
   onSelectRimStyle: (style: RimStyle | 'auto') => void;
   onSelectBackdropStyle: (style: BackdropStyle | 'auto') => void;
   onSelectLyricsStyle: (style: LyricsStyle | 'auto') => void;
@@ -70,6 +87,10 @@ interface MacSettingsPopoverProps {
 export function MacSettingsPopover({
   open,
   settings,
+  auth,
+  spotifyDeviceName,
+  appVersion,
+  updateStatus,
   smartRim,
   manualRimStyle,
   smartBackdrop,
@@ -87,6 +108,12 @@ export function MacSettingsPopover({
   onChangeVolume,
   onToggleMute,
   onChange,
+  onSelectProvider,
+  onConnectProvider,
+  onDisconnectProvider,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
   onSelectRimStyle,
   onSelectBackdropStyle,
   onSelectLyricsStyle,
@@ -132,6 +159,59 @@ export function MacSettingsPopover({
     });
   };
 
+  const renderAccountRow = (
+    provider: MusicProvider,
+    label: string,
+    accentClass: string,
+    status: MultiAuthStatus[MusicProvider],
+    extraSub?: string
+  ) => (
+    <div className={`mac-account-card ${settings.musicProvider === provider ? 'is-selected' : ''}`}>
+      <div className="mac-account-left">
+        <span className={`mac-provider-dot ${accentClass}`} aria-hidden="true" />
+        <div className="mac-account-meta">
+          <div className="mac-account-name">{label}</div>
+          <div className="mac-account-sub">
+            {status.authenticated && status.user
+              ? extraSub
+                ? `${status.user.name} · ${extraSub}`
+                : status.user.name
+              : status.configured
+                ? 'Not connected'
+                : 'Client ID needed in .env'}
+          </div>
+        </div>
+      </div>
+
+      {status.authenticated ? (
+        <button
+          type="button"
+          className="mac-account-btn is-muted"
+          onClick={() => onDisconnectProvider(provider)}
+          title={`Disconnect ${label}`}
+        >
+          <LogOut size={11} />
+          <span>Sign out</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="mac-account-btn"
+          disabled={!status.configured}
+          onClick={() => onConnectProvider(provider)}
+          title={
+            status.configured
+              ? `Connect ${label}`
+              : `Configure ${provider === 'ytmusic' ? 'GOOGLE_CLIENT_ID' : 'SPOTIFY_CLIENT_ID'}`
+          }
+        >
+          <LogIn size={11} />
+          <span>Connect</span>
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <aside
       ref={popoverRef}
@@ -141,10 +221,59 @@ export function MacSettingsPopover({
     >
       <div className="mac-popover-header">
         <span className="mac-popover-title">TV-OS</span>
-        <span className="mac-version-tag">Ambient · YTM</span>
+        <span className="mac-version-tag">
+          Ambient · {settings.musicProvider === 'spotify' ? 'Spotify' : 'YTM'}
+        </span>
       </div>
 
       <div className="mac-popover-body">
+        <div className="mac-provider-section">
+          <div className="mac-row">
+            <span className="mac-subhead">Music Player (M)</span>
+            <span className="mac-sublabel">Active source</span>
+          </div>
+
+          <div className="mac-provider-segment" role="radiogroup" aria-label="Music player source">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={settings.musicProvider === 'ytmusic'}
+              className={`mac-provider-seg-btn ${settings.musicProvider === 'ytmusic' ? 'is-active is-ytm' : ''}`}
+              onClick={() => onSelectProvider('ytmusic')}
+            >
+              YouTube Music
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={settings.musicProvider === 'spotify'}
+              className={`mac-provider-seg-btn ${settings.musicProvider === 'spotify' ? 'is-active is-spotify' : ''}`}
+              onClick={() => onSelectProvider('spotify')}
+            >
+              Spotify
+            </button>
+          </div>
+
+          <div className="mac-account-stack">
+            {renderAccountRow('ytmusic', 'YouTube Music', 'is-ytm', auth.ytmusic)}
+            {renderAccountRow(
+              'spotify',
+              'Spotify',
+              'is-spotify',
+              auth.spotify,
+              spotifyDeviceName
+                ? `Connect: ${spotifyDeviceName}`
+                : auth.spotify.user?.product === 'premium'
+                  ? 'Premium'
+                  : auth.spotify.authenticated
+                    ? 'In-app audio'
+                    : undefined
+            )}
+          </div>
+        </div>
+
+        <div className="mac-divider" />
+
         <div className="mac-style-block">
           <div className="mac-row">
             <label className="mac-label" htmlFor="mac-style-select">
@@ -607,6 +736,54 @@ export function MacSettingsPopover({
           </button>
           {audioSyncError && <p className="error-text">{audioSyncError}</p>}
         </div>
+
+        {appVersion && (
+          <>
+            <div className="mac-divider" />
+            <div className="mac-update-footer">
+              <div>
+                <div className="mac-label">TV-OS v{appVersion}</div>
+                <div className="mac-sublabel">
+                  {updateStatus.state === 'checking'
+                    ? 'Checking for updates…'
+                    : updateStatus.state === 'available'
+                      ? `v${updateStatus.version} available`
+                      : updateStatus.state === 'downloading'
+                        ? `Downloading · ${Math.round(updateStatus.percent)}%`
+                        : updateStatus.state === 'downloaded'
+                          ? `v${updateStatus.version} ready to install`
+                          : updateStatus.state === 'not-available'
+                            ? 'Up to date'
+                            : updateStatus.state === 'error'
+                              ? updateStatus.message
+                              : 'Auto-updates enabled'}
+                </div>
+              </div>
+
+              {updateStatus.state === 'available' ? (
+                <button type="button" className="mac-account-btn" onClick={onDownloadUpdate}>
+                  <Download size={11} />
+                  <span>Update</span>
+                </button>
+              ) : updateStatus.state === 'downloaded' ? (
+                <button type="button" className="mac-account-btn" onClick={onInstallUpdate}>
+                  <RefreshCw size={11} />
+                  <span>Restart</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="mac-account-btn is-muted"
+                  disabled={updateStatus.state === 'checking' || updateStatus.state === 'downloading'}
+                  onClick={onCheckForUpdates}
+                >
+                  <RefreshCw size={11} />
+                  <span>Check</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );

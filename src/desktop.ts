@@ -1,9 +1,28 @@
+import type { MusicProvider } from './types';
+
+export type UpdateStatus =
+  | { state: 'idle' }
+  | { state: 'dev' }
+  | { state: 'checking' }
+  | { state: 'available'; version: string; releaseDate?: string }
+  | { state: 'not-available'; version?: string }
+  | { state: 'downloading'; version?: string; percent: number }
+  | { state: 'downloaded'; version: string }
+  | { state: 'error'; message: string };
+
 /** Bridge exposed by desktop/preload.cjs. Undefined when TV-OS runs in a normal browser. */
 export interface DesktopBridge {
+  appVersion: string;
   showMain(): void;
   /** window.resizeTo() cannot go below 100px, which is taller than the compact overlay. */
   resizeOverlay(width: number, height: number): void;
   onMainHidden(callback: (hidden: boolean) => void): () => void;
+  openAuthLogin(provider: MusicProvider): void;
+  onAuthHandoff(callback: (payload: { token: string; provider: MusicProvider }) => void): () => void;
+  checkForUpdates(): void;
+  downloadUpdate(): void;
+  installUpdate(): void;
+  onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
 }
 
 export const desktop: DesktopBridge | undefined =

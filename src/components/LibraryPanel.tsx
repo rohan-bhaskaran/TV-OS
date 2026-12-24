@@ -22,15 +22,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { AuthStatus, Playlist, RepeatMode, Track } from '../types';
-import { extractYouTubeVideoId } from '../lyrics/lrcParser';
+import type { MultiAuthStatus, MusicProvider, Playlist, RepeatMode, Track } from '../types';
+import { extractSpotifyTrackId, extractYouTubeVideoId } from '../lyrics/lrcParser';
 import { LumnSwitch } from './glass/LumnSwitch';
 
 interface LibraryPanelProps {
   open: boolean;
+  provider: MusicProvider;
   tab: LibraryTab;
   onTabChange: (tab: LibraryTab) => void;
-  auth: AuthStatus;
+  auth: MultiAuthStatus;
+  spotifyDeviceName: string | null;
+  spotifyPlaybackMode: 'connect' | 'fallback';
   currentTrack: Track | null;
   isPlaying: boolean;
   queue: Track[];
@@ -50,7 +53,8 @@ interface LibraryPanelProps {
   onToggleAutoplay: () => void;
   onToggleShuffle: () => void;
   onCycleRepeat: () => void;
-  onLogout: () => void;
+  onConnectProvider: (provider: MusicProvider) => void;
+  onDisconnectProvider: (provider: MusicProvider) => void;
   onClose: () => void;
 }
 
@@ -78,9 +82,12 @@ function formatDuration(sec: number): string {
 
 export function LibraryPanel({
   open,
+  provider,
   tab,
   onTabChange: setTab,
   auth,
+  spotifyDeviceName,
+  spotifyPlaybackMode,
   currentTrack,
   isPlaying,
   queue,
@@ -100,13 +107,19 @@ export function LibraryPanel({
   onToggleAutoplay,
   onToggleShuffle,
   onCycleRepeat,
-  onLogout,
+  onConnectProvider,
+  onDisconnectProvider,
   onClose,
 }: LibraryPanelProps) {
+  const isSpotify = provider === 'spotify';
+  const providerName = isSpotify ? 'Spotify' : 'YouTube Music';
+  const activeAuth = isSpotify ? auth.spotify : auth.ytmusic;
+
   const [activeMood, setActiveMood] = useState<string>('for_you');
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
   const [moodLoading, setMoodLoading] = useState(false);
 
+  const [spotifyRecent, setSpotifyRecent] = useState<Track[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
@@ -127,7 +140,20 @@ export function LibraryPanel({
   const typedQueryRef = useRef('');
   const skipAutocompleteRef = useRef(false);
 
-  // Dismiss sheet when clicking outside (matching Settings popover behavior)
+  // Reset provider-scoped lists cleanly when user switches between YouTube Music and Spotify
+  useEffect(() => {
+    setLikedTracks([]);
+    setPlaylists([]);
+    setSelectedPlaylist(null);
+    setPlaylistTracks([]);
+    setSearchTracks([]);
+    setLastQuery('');
+    setAutocomplete([]);
+    setActiveMood('for_you');
+    setError(null);
+  }, [provider]);
+
+  // Dismiss sheet when clicking outside
   useEffect(() => {
     if (!open) return;
     const onOutside = (e: MouseEvent) => {
@@ -175,8 +201,13 @@ export function LibraryPanel({
     return () => window.removeEventListener('mousedown', onDown);
   }, []);
 
-  // Live debounced YouTube search autocomplete
+  // Live debounced YouTube Music autocomplete (disabled for Spotify mode)
   useEffect(() => {
+    if (isSpotify) {
+      setAutocomplete([]);
+      setActiveSuggestionIdx(-1);
+      return;
+    }
     if (skipAutocompleteRef.current) {
       skipAutocompleteRef.current = false;
       return;
@@ -208,11 +239,11 @@ export function LibraryPanel({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [open, searchInput]);
+  }, [open, searchInput, isSpotify]);
 
-  // Fetch mood / genre feed when user taps a mood chip
+  // Fetch YouTube Music mood feed when a mood chip is selected
   useEffect(() => {
-    if (!open || activeMood === 'for_you') return;
+    if (!open || isSpotify || activeMood === 'for_you') return;
     let active = true;
     setMoodLoading(true);
     setError(null);
@@ -230,14 +261,31 @@ export function LibraryPanel({
     return () => {
       active = false;
     };
-  }, [open, activeMood]);
+  }, [open, activeMood, isSpotify]);
+
+  // Fetch Spotify Recently Played on Home tab
+  useEffect(() => {
+    if (!open || !isSpotify || !auth.spotify.authenticated) return;
+    let active = true;
+    fetch('/api/spotify/recent')
+      .then((r) => (r.ok ? r.json() : { tracks: [] }))
+      .then((d: { tracks?: Track[] }) => {
+        if (active) setSpotifyRecent(Array.isArray(d.tracks) ? d.tracks : []);
+      })
+      .catch(() => {
+        if (active) setSpotifyRecent([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, isSpotify, auth.spotify.authenticated]);
 
   const loadLiked = useCallback(async () => {
-    if (!auth.authenticated) return;
+    if (!activeAuth.authenticated) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/ytmusic/liked');
+      const res = await fetch(isSpotify ? '/api/spotify/liked' : '/api/ytmusic/liked');
       const data = (await res.json()) as { tracks?: Track[]; error?: string };
       if (data.error) throw new Error(data.error);
       setLikedTracks(data.tracks || []);
@@ -246,14 +294,14 @@ export function LibraryPanel({
     } finally {
       setBusy(false);
     }
-  }, [auth.authenticated]);
+  }, [activeAuth.authenticated, isSpotify]);
 
   const loadPlaylists = useCallback(async () => {
-    if (!auth.authenticated) return;
+    if (!activeAuth.authenticated) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/ytmusic/playlists');
+      const res = await fetch(isSpotify ? '/api/spotify/playlists' : '/api/ytmusic/playlists');
       const data = (await res.json()) as { playlists?: Playlist[]; error?: string };
       if (data.error) throw new Error(data.error);
       setPlaylists(data.playlists || []);
@@ -262,24 +310,25 @@ export function LibraryPanel({
     } finally {
       setBusy(false);
     }
-  }, [auth.authenticated]);
+  }, [activeAuth.authenticated, isSpotify]);
 
   useEffect(() => {
-    if (!open || !auth.authenticated) return;
+    if (!open || !activeAuth.authenticated) return;
     if (tab === 'liked' && likedTracks.length === 0) {
       void loadLiked();
     } else if (tab === 'playlists' && playlists.length === 0) {
       void loadPlaylists();
     }
-  }, [open, auth.authenticated, tab, likedTracks.length, playlists.length, loadLiked, loadPlaylists]);
+  }, [open, activeAuth.authenticated, tab, likedTracks.length, playlists.length, loadLiked, loadPlaylists]);
 
   const openPlaylist = async (pl: Playlist) => {
     setSelectedPlaylist(pl);
     setBusy(true);
     setError(null);
     try {
+      const base = isSpotify ? '/api/spotify/playlist-items' : '/api/ytmusic/playlist-items';
       const res = await fetch(
-        `/api/ytmusic/playlist-items?playlistId=${encodeURIComponent(pl.id)}&title=${encodeURIComponent(pl.title)}`
+        `${base}?playlistId=${encodeURIComponent(pl.id)}&title=${encodeURIComponent(pl.title)}`
       );
       const data = (await res.json()) as { tracks?: Track[]; error?: string };
       if (data.error) throw new Error(data.error);
@@ -298,7 +347,44 @@ export function LibraryPanel({
     setError(null);
     setBusy(true);
 
-    // 1. Direct YouTube / YouTube Music link or 11-char video ID
+    if (isSpotify) {
+      if (!auth.spotify.authenticated) {
+        setError('Connect your Spotify account first to search and play Spotify tracks.');
+        setBusy(false);
+        return;
+      }
+      const spTrackId = extractSpotifyTrackId(query);
+      if (spTrackId) {
+        try {
+          const res = await fetch(`/api/spotify/resolve-url?v=${encodeURIComponent(spTrackId)}`);
+          const data = (await res.json()) as { track?: Track; error?: string };
+          if (!data.track) throw new Error(data.error || 'Spotify track not found');
+          onSelectTrack(data.track, [data.track, ...queue.filter((t) => t.id !== data.track!.id)]);
+          setSearchInput('');
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Could not resolve Spotify link');
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      setTab('search');
+      setLastQuery(query);
+      try {
+        const res = await fetch(`/api/spotify/search?q=${encodeURIComponent(query)}`);
+        const data = (await res.json()) as { tracks?: Track[]; error?: string };
+        if (data.error) throw new Error(data.error);
+        setSearchTracks(data.tracks || []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Spotify search failed');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // YouTube Music: direct video URL or 11-char ID
     const directId = extractYouTubeVideoId(query);
     if (directId) {
       try {
@@ -315,7 +401,6 @@ export function LibraryPanel({
       return;
     }
 
-    // 2. Full YouTube Music search (works with or without Google OAuth)
     setTab('search');
     setLastQuery(query);
     try {
@@ -371,9 +456,17 @@ export function LibraryPanel({
     return radioSuggestions.filter((t) => !queuedIds.has(t.id)).slice(0, 8);
   }, [queue, currentTrack, radioSuggestions]);
 
+  const listenAgainShelf = useMemo(() => {
+    if (isSpotify) {
+      if (spotifyRecent.length > 0) return spotifyRecent;
+      return history.filter((t) => t.provider === 'spotify');
+    }
+    return history.filter((t) => !t.provider || t.provider === 'ytmusic');
+  }, [isSpotify, spotifyRecent, history]);
+
   if (!open) return null;
 
-  const currentArtSrc = currentTrack
+  const currentArtSrc = currentTrack?.artworkUrl
     ? `/api/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`
     : '';
 
@@ -397,7 +490,7 @@ export function LibraryPanel({
       <section className="ytm-hero-card" aria-label="Now playing">
         <div
           className="ytm-hero-backdrop"
-          style={{ backgroundImage: `url("${currentArtSrc}")` }}
+          style={{ backgroundImage: currentArtSrc ? `url("${currentArtSrc}")` : undefined }}
           aria-hidden="true"
         />
         <div className="ytm-hero-content">
@@ -407,7 +500,7 @@ export function LibraryPanel({
             onClick={onTogglePlay}
             aria-label={isPlaying ? `Pause ${currentTrack.title}` : `Play ${currentTrack.title}`}
           >
-            <img src={currentArtSrc} alt="" className="ytm-hero-art" />
+            {currentArtSrc && <img src={currentArtSrc} alt="" className="ytm-hero-art" />}
             <span className="ytm-hero-art-overlay" aria-hidden="true">
               {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
             </span>
@@ -416,12 +509,21 @@ export function LibraryPanel({
           <div className="ytm-hero-meta">
             <div className="ytm-hero-eyebrow">
               <span className={`ytm-live-dot ${isPlaying ? 'is-live' : ''}`} />
-              <span>{isPlaying ? 'Now Playing' : 'Paused'}</span>
+              <span>
+                {isPlaying ? 'Now Playing' : 'Paused'}
+                {currentTrack.provider === 'spotify'
+                  ? spotifyPlaybackMode === 'connect' && spotifyDeviceName
+                    ? ` · ${spotifyDeviceName}`
+                    : ' · In-App Audio'
+                  : ''}
+              </span>
             </div>
             <div className="ytm-hero-title">{currentTrack.title}</div>
             <div className="ytm-hero-sub">
               {currentTrack.artist}
-              {currentTrack.album && currentTrack.album !== 'YouTube Music'
+              {currentTrack.album &&
+              currentTrack.album !== 'YouTube Music' &&
+              currentTrack.album !== 'Spotify'
                 ? ` · ${currentTrack.album}`
                 : ''}
             </div>
@@ -472,12 +574,14 @@ export function LibraryPanel({
           onClick={() => (active ? onTogglePlay() : onSelectTrack(track, sourceList))}
         >
           <div className="ytm-thumb-wrap">
-            <img
-              src={`/api/artwork?url=${encodeURIComponent(track.artworkUrl)}`}
-              alt=""
-              className="ytm-thumb"
-              loading="lazy"
-            />
+            {track.artworkUrl && (
+              <img
+                src={`/api/artwork?url=${encodeURIComponent(track.artworkUrl)}`}
+                alt=""
+                className="ytm-thumb"
+                loading="lazy"
+              />
+            )}
             <span className="ytm-thumb-overlay" aria-hidden="true">
               {active && isPlaying ? (
                 <span className="ytm-eq-bars">
@@ -544,59 +648,101 @@ export function LibraryPanel({
     );
   };
 
+  const renderConnectGate = (icon: React.ReactNode, heading: string, copy: string) => (
+    <div className="ytm-auth-empty">
+      <span className="ytm-empty-icon">{icon}</span>
+      <h4>{heading}</h4>
+      <p>{copy}</p>
+      {activeAuth.configured ? (
+        <button
+          type="button"
+          className="ytm-cta-btn"
+          onClick={() => onConnectProvider(provider)}
+        >
+          <LogIn size={15} /> Connect {providerName}
+        </button>
+      ) : (
+        <p className="helper-text">
+          Add <code>{isSpotify ? 'SPOTIFY_CLIENT_ID' : 'GOOGLE_CLIENT_ID'}</code> to <code>.env</code>{' '}
+          with redirect URI{' '}
+          <code>
+            {activeAuth.redirectUri ||
+              (isSpotify
+                ? 'http://127.0.0.1:4174/api/auth/spotify/callback'
+                : 'http://127.0.0.1:4174/api/auth/callback')}
+          </code>
+          .
+        </p>
+      )}
+    </div>
+  );
+
   return (
-    <aside ref={sheetRef} className="ytm-sheet liquid-glass" aria-label="YouTube Music">
-      {/* Ambient album-tinted aurora wash */}
+    <aside
+      ref={sheetRef}
+      className={`ytm-sheet liquid-glass ${isSpotify ? 'is-spotify-theme' : ''}`}
+      aria-label={providerName}
+    >
       <div className="ytm-ambient-glow" aria-hidden="true" />
 
       {/* Top Brand + Account Header */}
       <div className="ytm-header">
         <div className="ytm-brand">
-          <span className="ytm-logo-badge" aria-hidden="true">
+          <span className={`ytm-logo-badge ${isSpotify ? 'is-spotify' : ''}`} aria-hidden="true">
             <span className="ytm-logo-ring" />
             <Play size={10} fill="#ffffff" className="play-nudge" />
           </span>
           <div className="ytm-brand-text">
-            <span className="ytm-brand-name">YouTube Music</span>
+            <span className="ytm-brand-name">{providerName}</span>
             <span className="ytm-brand-status">
-              {!currentTrack
-                ? 'Search or pick a mood'
-                : upcomingTracks.length > 0
-                  ? `${upcomingTracks.length} up next`
-                  : autoplayEnabled
-                    ? 'Autoplay radio ready'
-                    : 'Ambient library'}
+              {isSpotify
+                ? spotifyDeviceName && spotifyPlaybackMode === 'connect'
+                  ? `Spotify Connect · ${spotifyDeviceName}`
+                  : activeAuth.authenticated
+                    ? 'Connected · Switch player in Settings'
+                    : 'Connect account in Settings or here'
+                : !currentTrack
+                  ? 'Search or pick a mood'
+                  : upcomingTracks.length > 0
+                    ? `${upcomingTracks.length} up next`
+                    : autoplayEnabled
+                      ? 'Autoplay radio ready'
+                      : 'Ambient library'}
             </span>
           </div>
         </div>
 
         <div className="ytm-header-right">
-          {auth.authenticated && auth.user ? (
+          {activeAuth.authenticated && activeAuth.user ? (
             <div className="ytm-user-pill">
-              {auth.user.picture && (
+              {activeAuth.user.picture && (
                 <img
-                  src={auth.user.picture}
+                  src={activeAuth.user.picture}
                   alt=""
                   className="ytm-user-avatar"
                   referrerPolicy="no-referrer"
                 />
               )}
-              <span className="ytm-user-name">{auth.user.name}</span>
+              <span className="ytm-user-name">{activeAuth.user.name}</span>
               <button
                 type="button"
                 className="ytm-user-out"
-                onClick={onLogout}
-                title="Sign out"
-                aria-label="Sign out"
+                onClick={() => onDisconnectProvider(provider)}
+                title={`Sign out of ${providerName}`}
+                aria-label={`Sign out of ${providerName}`}
               >
                 <LogOut size={12} />
               </button>
             </div>
-          ) : auth.configured ? (
-            <a href="/api/auth/login" className="ytm-connect-pill">
+          ) : activeAuth.configured ? (
+            <button
+              type="button"
+              className="ytm-connect-pill"
+              onClick={() => onConnectProvider(provider)}
+            >
               <LogIn size={13} />
               <span>Connect</span>
-            </a>
+            </button>
           ) : null}
 
           <button
@@ -604,14 +750,14 @@ export function LibraryPanel({
             className="ytm-close-btn"
             onClick={onClose}
             title="Close (Esc)"
-            aria-label="Close YouTube Music"
+            aria-label={`Close ${providerName}`}
           >
             <X size={15} />
           </button>
         </div>
       </div>
 
-      {/* Unified Capsule Search & Link Bar with Live Autocomplete */}
+      {/* Unified Capsule Search & Link Bar */}
       <div className="ytm-search-bar-wrap" ref={searchWrapRef}>
         <form className="ytm-search-form" onSubmit={handleSearchSubmit}>
           <Search size={15} className="ytm-search-icon" aria-hidden="true" />
@@ -621,17 +767,21 @@ export function LibraryPanel({
             name="ytmSearch"
             type="text"
             role="combobox"
-            aria-expanded={showSuggestions && autocomplete.length > 0}
+            aria-expanded={!isSpotify && showSuggestions && autocomplete.length > 0}
             aria-controls="ytm-autocomplete-list"
             aria-activedescendant={
               activeSuggestionIdx >= 0 ? `ytm-auto-opt-${activeSuggestionIdx}` : undefined
             }
             autoComplete="off"
-            placeholder="Search songs, artists, or paste a link…"
+            placeholder={
+              isSpotify
+                ? 'Search Spotify tracks, or paste a track link…'
+                : 'Search songs, artists, or paste a link…'
+            }
             value={searchInput}
             onFocus={() => setShowSuggestions(true)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && autocomplete.length > 0) {
+              if (!isSpotify && e.key === 'ArrowDown' && autocomplete.length > 0) {
                 e.preventDefault();
                 setShowSuggestions(true);
                 const nextIdx =
@@ -639,7 +789,7 @@ export function LibraryPanel({
                 setActiveSuggestionIdx(nextIdx);
                 skipAutocompleteRef.current = true;
                 setSearchInput(autocomplete[nextIdx]);
-              } else if (e.key === 'ArrowUp' && autocomplete.length > 0) {
+              } else if (!isSpotify && e.key === 'ArrowUp' && autocomplete.length > 0) {
                 e.preventDefault();
                 setShowSuggestions(true);
                 if (activeSuggestionIdx === 0) {
@@ -689,7 +839,7 @@ export function LibraryPanel({
           )}
         </form>
 
-        {showSuggestions && autocomplete.length > 0 && (
+        {!isSpotify && showSuggestions && autocomplete.length > 0 && (
           <ul
             id="ytm-autocomplete-list"
             className="ytm-autocomplete"
@@ -727,7 +877,7 @@ export function LibraryPanel({
 
       {/* Segmented Liquid-Glass Navigation Bar */}
       <div className="ytm-tabs-wrap">
-        <nav className="ytm-tabs" aria-label="YouTube Music sections">
+        <nav className="ytm-tabs" aria-label={`${providerName} sections`}>
           <button
             type="button"
             className={`ytm-tab ${tab === 'home' ? 'is-active' : ''}`}
@@ -774,23 +924,24 @@ export function LibraryPanel({
         {/* ==================== HOME TAB ==================== */}
         {tab === 'home' && (
           <div className="ytm-section-stack">
-            {/* Horizontal Mood / Genre Chips with Soft Edge Fade */}
-            <div className="ytm-mood-strip" role="tablist" aria-label="Moods and genres">
-              {MOOD_CHIPS.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeMood === chip.id}
-                  className={`ytm-mood-chip ${activeMood === chip.id ? 'is-active' : ''}`}
-                  onClick={() => setActiveMood(chip.id)}
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
+            {!isSpotify && (
+              <div className="ytm-mood-strip" role="tablist" aria-label="Moods and genres">
+                {MOOD_CHIPS.map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeMood === chip.id}
+                    className={`ytm-mood-chip ${activeMood === chip.id ? 'is-active' : ''}`}
+                    onClick={() => setActiveMood(chip.id)}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {activeMood !== 'for_you' ? (
+            {!isSpotify && activeMood !== 'for_you' ? (
               <section className="ytm-surface-block">
                 <div className="ytm-block-head">
                   <div>
@@ -828,12 +979,20 @@ export function LibraryPanel({
                   </ul>
                 )}
               </section>
+            ) : isSpotify && !auth.spotify.authenticated ? (
+              <>
+                {renderNowPlayingHero()}
+                {renderConnectGate(
+                  <Disc3 size={24} />,
+                  'Connect Spotify',
+                  'Sign in with Spotify to search tracks, play via Spotify Connect (or in-app audio), and browse your Liked Songs and playlists.'
+                )}
+              </>
             ) : (
               <>
                 {renderNowPlayingHero()}
 
-                {/* Listen Again Horizontal Shelf */}
-                {history.length > 0 && (
+                {listenAgainShelf.length > 0 && (
                   <section className="ytm-block">
                     <div className="ytm-block-head">
                       <div>
@@ -842,22 +1001,26 @@ export function LibraryPanel({
                       </div>
                     </div>
                     <div className="ytm-card-rail">
-                      {history.slice(0, 10).map((t) => {
+                      {listenAgainShelf.slice(0, 10).map((t) => {
                         const isCur = currentTrack !== null && t.id === currentTrack.id;
                         return (
                           <button
                             key={t.id}
                             type="button"
                             className={`ytm-art-card ${isCur ? 'is-active' : ''}`}
-                            onClick={() => (isCur ? onTogglePlay() : onSelectTrack(t, history))}
+                            onClick={() =>
+                              isCur ? onTogglePlay() : onSelectTrack(t, listenAgainShelf)
+                            }
                           >
                             <div className="ytm-art-card-img-wrap">
-                              <img
-                                src={`/api/artwork?url=${encodeURIComponent(t.artworkUrl)}`}
-                                alt=""
-                                className="ytm-art-card-img"
-                                loading="lazy"
-                              />
+                              {t.artworkUrl && (
+                                <img
+                                  src={`/api/artwork?url=${encodeURIComponent(t.artworkUrl)}`}
+                                  alt=""
+                                  className="ytm-art-card-img"
+                                  loading="lazy"
+                                />
+                              )}
                               <span className="ytm-card-play" aria-hidden="true">
                                 {isCur && isPlaying ? (
                                   <Pause size={12} fill="currentColor" />
@@ -875,7 +1038,6 @@ export function LibraryPanel({
                   </section>
                 )}
 
-                {/* Quick Picks / Live Radio Suggestions or First-Run Prompt */}
                 {currentTrack ? (
                   <section className="ytm-surface-block">
                     <div className="ytm-block-head">
@@ -899,7 +1061,9 @@ export function LibraryPanel({
                         {radioSuggestions.slice(0, 8).map((t) => renderTrackRow(t, radioSuggestions))}
                       </ul>
                     ) : (
-                      <p className="helper-text">Play any track to generate live YouTube Music suggestions.</p>
+                      <p className="helper-text">
+                        Play any track to generate live {providerName} suggestions.
+                      </p>
                     )}
                   </section>
                 ) : (
@@ -909,15 +1073,27 @@ export function LibraryPanel({
                     </span>
                     <h4>Start listening</h4>
                     <p>
-                      Search for any song or artist above, paste a YouTube Music link, or pick a mood chip to begin.
+                      {isSpotify
+                        ? 'Search Spotify above, paste a Spotify track link, or open your Liked Songs and Playlists.'
+                        : 'Search for any song or artist above, paste a YouTube Music link, or pick a mood chip to begin.'}
                     </p>
-                    <button
-                      type="button"
-                      className="ytm-cta-btn"
-                      onClick={() => setActiveMood('trending')}
-                    >
-                      <Sparkles size={14} /> Explore Trending
-                    </button>
+                    {!isSpotify ? (
+                      <button
+                        type="button"
+                        className="ytm-cta-btn"
+                        onClick={() => setActiveMood('trending')}
+                      >
+                        <Sparkles size={14} /> Explore Trending
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ytm-cta-btn"
+                        onClick={() => setTab('liked')}
+                      >
+                        <Heart size={14} /> Open Liked Songs
+                      </button>
+                    )}
                   </div>
                 )}
               </>
@@ -936,7 +1112,9 @@ export function LibraryPanel({
                   <div className="ytm-auto-title">
                     <Sparkles size={13} /> Endless Autoplay
                   </div>
-                  <div className="ytm-auto-sub">Stream similar YouTube Music picks after queue ends</div>
+                  <div className="ytm-auto-sub">
+                    Stream similar {providerName} picks after queue ends
+                  </div>
                 </div>
                 <LumnSwitch
                   checked={autoplayEnabled}
@@ -950,7 +1128,7 @@ export function LibraryPanel({
                   type="button"
                   className={`ytm-mode-btn ${shuffleEnabled ? 'is-active' : ''}`}
                   onClick={onToggleShuffle}
-                  title="Shuffle different related YouTube Music tracks"
+                  title={`Shuffle related ${providerName} tracks`}
                 >
                   <Shuffle size={13} />
                   <span>{shuffleEnabled ? 'Shuffled' : 'Shuffle'}</span>
@@ -1027,32 +1205,20 @@ export function LibraryPanel({
         {/* ==================== LIKED SONGS TAB ==================== */}
         {tab === 'liked' && (
           <div className="ytm-section-stack">
-            {!auth.authenticated ? (
-              <div className="ytm-auth-empty">
-                <span className="ytm-empty-icon">
-                  <Heart size={24} />
-                </span>
-                <h4>Connect YouTube Music</h4>
-                <p>
-                  Sign in with Google to stream your Liked Songs and personal playlists inside TV-OS.
-                </p>
-                {auth.configured ? (
-                  <a href="/api/auth/login" className="ytm-cta-btn">
-                    <LogIn size={15} /> Connect YouTube Music
-                  </a>
-                ) : (
-                  <p className="helper-text">
-                    Add <code>GOOGLE_CLIENT_ID</code> to <code>.env</code> with redirect URI{' '}
-                    <code>{auth.redirectUri || 'http://127.0.0.1:4174/api/auth/callback'}</code>.
-                  </p>
-                )}
-              </div>
+            {!activeAuth.authenticated ? (
+              renderConnectGate(
+                <Heart size={24} />,
+                `Connect ${providerName}`,
+                isSpotify
+                  ? 'Sign in with Spotify to stream your Liked Songs and personal playlists inside TV-OS.'
+                  : 'Sign in with Google to stream your Liked Songs and personal playlists inside TV-OS.'
+              )
             ) : (
               <section className="ytm-surface-block">
                 <div className="ytm-block-head">
                   <div>
                     <span className="ytm-eyebrow">Your Library</span>
-                    <h3>Liked Music · {likedTracks.length}</h3>
+                    <h3>Liked Songs · {likedTracks.length}</h3>
                   </div>
                   <div className="ytm-head-actions">
                     {likedTracks.length > 0 && (
@@ -1068,8 +1234,8 @@ export function LibraryPanel({
                           type="button"
                           className="ytm-pill-action"
                           onClick={() => playShuffled(likedTracks)}
-                          title="Shuffle liked music"
-                          aria-label="Shuffle liked music"
+                          title="Shuffle liked songs"
+                          aria-label="Shuffle liked songs"
                         >
                           <Shuffle size={12} />
                         </button>
@@ -1089,7 +1255,7 @@ export function LibraryPanel({
                 {busy ? (
                   renderSkeletonRows(6)
                 ) : likedTracks.length === 0 ? (
-                  <p className="helper-text">No liked music tracks found on this account.</p>
+                  <p className="helper-text">No liked tracks found on this account.</p>
                 ) : (
                   <ul className="ytm-track-list">
                     {likedTracks.map((t) => renderTrackRow(t, likedTracks))}
@@ -1103,19 +1269,14 @@ export function LibraryPanel({
         {/* ==================== PLAYLISTS TAB ==================== */}
         {tab === 'playlists' && (
           <div className="ytm-section-stack">
-            {!auth.authenticated ? (
-              <div className="ytm-auth-empty">
-                <span className="ytm-empty-icon">
-                  <Library size={24} />
-                </span>
-                <h4>Your YouTube Music Playlists</h4>
-                <p>Sign in with Google to browse and play all your saved playlists.</p>
-                {auth.configured && (
-                  <a href="/api/auth/login" className="ytm-cta-btn">
-                    <LogIn size={15} /> Connect YouTube Music
-                  </a>
-                )}
-              </div>
+            {!activeAuth.authenticated ? (
+              renderConnectGate(
+                <Library size={24} />,
+                `Your ${providerName} Playlists`,
+                isSpotify
+                  ? 'Sign in with Spotify to browse and play all your saved playlists.'
+                  : 'Sign in with Google to browse and play all your saved playlists.'
+              )
             ) : !selectedPlaylist ? (
               <section className="ytm-block">
                 <div className="ytm-block-head">
@@ -1234,9 +1395,9 @@ export function LibraryPanel({
                 <span className="ytm-empty-icon">
                   <Search size={24} />
                 </span>
-                <h4>Search YouTube Music</h4>
+                <h4>Search {providerName}</h4>
                 <p>
-                  Find any song, artist, or album — or paste a YouTube Music link in the bar above.
+                  Find any song, artist, or album — or paste a {providerName} track link in the bar above.
                 </p>
               </div>
             ) : (

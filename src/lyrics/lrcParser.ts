@@ -344,3 +344,25 @@ export function extractYouTubeVideoId(input: string): string | null {
   }
   return null;
 }
+
+/** Extracts a 22-char Spotify track ID from open.spotify.com URLs or spotify:track URIs. */
+export function extractSpotifyTrackId(input: string): string | null {
+  const trimmed = input.trim();
+  const uriMatch = /^spotify:track:([a-zA-Z0-9]{22})$/.exec(trimmed);
+  if (uriMatch) return uriMatch[1];
+  const urlMatch = /https?:\/\/[^\s]+/i.exec(trimmed);
+  const candidate = urlMatch ? urlMatch[0] : trimmed;
+  try {
+    const url = new URL(candidate);
+    const host = url.hostname.replace(/^www\./, '').toLowerCase();
+    if (host !== 'open.spotify.com' && host !== 'play.spotify.com') return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    const trackIdx = parts.indexOf('track');
+    if (trackIdx >= 0 && /^[a-zA-Z0-9]{22}$/.test(parts[trackIdx + 1] || '')) {
+      return parts[trackIdx + 1];
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}

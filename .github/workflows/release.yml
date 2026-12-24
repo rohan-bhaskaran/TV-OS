@@ -1,0 +1,50 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify lint, typecheck, and tests
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Write build-time OAuth config (from repository secrets)
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+        run: |
+          $cfg = @{}
+          if ($env:GOOGLE_CLIENT_ID) { $cfg.GOOGLE_CLIENT_ID = $env:GOOGLE_CLIENT_ID }
+          if ($env:GOOGLE_CLIENT_SECRET) { $cfg.GOOGLE_CLIENT_SECRET = $env:GOOGLE_CLIENT_SECRET }
+          if ($env:SPOTIFY_CLIENT_ID) { $cfg.SPOTIFY_CLIENT_ID = $env:SPOTIFY_CLIENT_ID }
+          $cfg | ConvertTo-Json | Set-Content -Path "desktop/build-config.json" -Encoding UTF8
+
+      - name: Build and publish Windows NSIS installer to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release:win

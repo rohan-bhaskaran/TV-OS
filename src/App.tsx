@@ -22,19 +22,20 @@ import {
 import {
   DEFAULT_SETTINGS,
   type ArtworkCandidate,
-  type AuthStatus,
   type BackdropStyle,
   type CatalogArtwork,
   type LumnSettings,
   type LyricsFont,
   type LyricsResult,
   type LyricsStyle,
+  type MultiAuthStatus,
+  type MusicProvider,
   type RepeatMode,
   type RimPalette,
   type RimStyle,
   type Track,
 } from './types';
-import { desktop, focusMain } from './desktop';
+import { desktop, focusMain, type UpdateStatus } from './desktop';
 import { RimOverlay } from './components/RimOverlay';
 import { ScreenRim } from './components/ScreenRim';
 import { MirroredArtBackdrop } from './components/MirroredArtBackdrop';
@@ -43,10 +44,12 @@ import { VerciLyricsOverlay } from './components/VerciLyricsOverlay';
 import { LibraryPanel, type LibraryTab } from './components/LibraryPanel';
 import { FloatingPlayer, useFloatingPlayer } from './components/FloatingPlayer';
 import { MacSettingsPopover } from './components/MacSettingsPopover';
+import { UpdatePrompt } from './components/UpdatePrompt';
 import { GlassCircleButton } from './components/glass/GlassCircleButton';
 import { GlassHoverSlider } from './components/glass/GlassHoverSlider';
 import { VerticalVolumePill } from './components/glass/VerticalVolumePill';
 import { YouTubePlayer, type PlayerHandle } from './player/YouTubePlayer';
+import { SpotifyConnectPlayer } from './player/SpotifyConnectPlayer';
 import { FALLBACK_PALETTE, extractPaletteFromImageUrl, rgbToHex } from './rim/dominantColors';
 import { chooseSmartRimStyle, RIM_STYLE_LABELS } from './rim/smartRimStyle';
 import {
@@ -119,14 +122,20 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+const EMPTY_AUTH: MultiAuthStatus = {
+  ytmusic: { configured: false, authenticated: false, user: null },
+  spotify: { configured: false, authenticated: false, user: null },
+};
+
 export function App() {
   const [settings, setSettings] = useState<LumnSettings>(loadSettings);
-  const [auth, setAuth] = useState<AuthStatus>({
-    configured: false,
-    authenticated: false,
-    user: null,
-  });
+  const [auth, setAuth] = useState<MultiAuthStatus>(EMPTY_AUTH);
   const [authBanner, setAuthBanner] = useState<string | null>(null);
+  const [spotifyDeviceName, setSpotifyDeviceName] = useState<string | null>(null);
+  const [spotifyPlaybackMode, setSpotifyPlaybackMode] = useState<'connect' | 'fallback'>('connect');
+  const [resolvedSpotifyVideoId, setResolvedSpotifyVideoId] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' });
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   const [history, setHistory] = useState<Track[]>(loadHistory);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(() => history[0] ?? null);
@@ -186,7 +195,8 @@ export function App() {
   const [audioSyncError, setAudioSyncError] = useState<string | null>(null);
   const [bpm, setBpm] = useState<number | null>(null);
 
-  const playerRef = useRef<PlayerHandle | null>(null);
+  const ytPlayerRef = useRef<PlayerHandle | null>(null);
+  const spotifyPlayerRef = useRef<PlayerHandle | null>(null);
   const motionVideoRef = useRef<HTMLVideoElement | null>(null);
   const bloomRef = useRef<number>(0);
   const lyricsFetchedTrackRef = useRef<string | null>(null);
@@ -194,6 +204,34 @@ export function App() {
   const hasSyncedLyricsRef = useRef<boolean>(false);
   const lyricsTrackDurationRef = useRef<number | null>(null);
   const playedShuffleIdsRef = useRef<string[]>(history[0] ? [history[0].id] : []);
+
+  const isSpotifyTrack = currentTrack?.provider === 'spotify';
+  const useSpotifyConnect = Boolean(
+    isSpotifyTrack && auth.spotify.authenticated && spotifyPlaybackMode === 'connect'
+  );
+  const activeYouTubeVideoId = !currentTrack
+    ? null
+    : isSpotifyTrack
+      ? useSpotifyConnect
+        ? null
+        : (currentTrack.playbackVideoId ?? resolvedSpotifyVideoId)
+      : currentTrack.id;
+
+  const getActivePlayer = useCallback(
+    (): PlayerHandle | null => (useSpotifyConnect ? spotifyPlayerRef.current : ytPlayerRef.current),
+    [useSpotifyConnect]
+  );
+
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/status');
+      if (!res.ok) return;
+      const data = (await res.json()) as MultiAuthStatus;
+      if (data.ytmusic && data.spotify) setAuth(data);
+    } catch {
+      // Offline / BFF not started yet
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -225,21 +263,101 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const err = params.get('auth_error');
     const ok = params.get('auth');
+    const providerParam = params.get('provider');
     if (err) {
-      setAuthBanner(`Google OAuth error: ${err}`);
+      const label = providerParam === 'spotify' ? 'Spotify' : 'Google';
+      setAuthBanner(`${label} OAuth error: ${err}`);
       window.history.replaceState({}, '', '/');
     } else if (ok === 'ok') {
+      if (providerParam === 'spotify' || providerParam === 'ytmusic') {
+        setSettings((prev) => ({ ...prev, musicProvider: providerParam }));
+      }
       setLibraryOpen(true);
       window.history.replaceState({}, '', '/');
     }
 
-    fetch('/api/auth/status')
-      .then((r) => r.json())
-      .then((d: AuthStatus) => setAuth(d))
+    void refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
+  // Listen for desktop (.exe) system-browser OAuth handoff and auto-update status events
+  useEffect(() => {
+    if (!desktop) return;
+    const offAuth = desktop.onAuthHandoff(({ token, provider }) => {
+      void fetch(`/api/auth/finish?mode=json&token=${encodeURIComponent(token)}`, {
+        headers: { Accept: 'application/json' },
+      })
+        .then((r) => r.json())
+        .then(async (res: { ok?: boolean }) => {
+          if (res.ok) {
+            await refreshAuthStatus();
+            setSettings((prev) => ({ ...prev, musicProvider: provider }));
+            setLibraryOpen(true);
+            setStyleToast(provider === 'spotify' ? 'Spotify connected' : 'YouTube Music connected');
+            if (styleToastTimerRef.current !== null) window.clearTimeout(styleToastTimerRef.current);
+            styleToastTimerRef.current = window.setTimeout(() => setStyleToast(null), 2200);
+          }
+        })
+        .catch(() => {
+          setAuthBanner('Could not complete desktop sign-in handoff.');
+        });
+    });
+
+    const offUpdate = desktop.onUpdateStatus((next) => {
+      setUpdateStatus(next);
+      if (next.state === 'available' || next.state === 'downloaded') {
+        setUpdateDismissed(false);
+      }
+    });
+
+    return () => {
+      offAuth();
+      offUpdate();
+    };
+  }, [refreshAuthStatus]);
+
+  // Resolve in-app audio stream automatically whenever a Spotify track runs in fallback mode
+  useEffect(() => {
+    if (!currentTrack || currentTrack.provider !== 'spotify' || useSpotifyConnect) {
+      setResolvedSpotifyVideoId(null);
+      return;
+    }
+    if (currentTrack.playbackVideoId) {
+      setResolvedSpotifyVideoId(currentTrack.playbackVideoId);
+      return;
+    }
+    let active = true;
+    setResolvedSpotifyVideoId(null);
+    const q = new URLSearchParams({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      duration: String(currentTrack.duration || 0),
+    });
+    fetch(`/api/spotify/resolve-audio?${q.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { videoId?: string } | null) => {
+        if (!active) return;
+        if (d?.videoId) {
+          setResolvedSpotifyVideoId(d.videoId);
+        } else {
+          setPlayerError('Could not find an in-app audio match. Open Spotify for Spotify Connect.');
+        }
+      })
       .catch(() => {
-        // Offline / BFF not started yet
+        if (active) setPlayerError('Audio fallback unavailable for this Spotify track.');
       });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [currentTrack, useSpotifyConnect]);
+
+  // Pause the inactive playback engine whenever switching between YouTube IFrame and Spotify Connect
+  useEffect(() => {
+    if (useSpotifyConnect) {
+      ytPlayerRef.current?.pause();
+    } else {
+      spotifyPlayerRef.current?.pause();
+    }
+  }, [useSpotifyConnect]);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -443,7 +561,7 @@ export function App() {
     }
   }, [history]);
 
-  // Fetch live YouTube Music Up Next / Radio suggestions whenever active track changes
+  // Fetch live radio suggestions whenever active track changes
   useEffect(() => {
     if (!currentTrack) {
       setRadioSuggestions([]);
@@ -452,12 +570,15 @@ export function App() {
     }
     let active = true;
     setRadioLoading(true);
+    const useSpotifyApi = currentTrack.provider === 'spotify' && auth.spotify.authenticated;
     const q = new URLSearchParams({
       v: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
+      exclude: currentTrack.id,
     });
-    fetch(`/api/ytmusic/suggestions?${q.toString()}`)
+    const endpoint = useSpotifyApi ? '/api/spotify/suggestions' : '/api/ytmusic/suggestions';
+    fetch(`${endpoint}?${q.toString()}`)
       .then((r) => r.json())
       .then((d: { tracks?: Track[] }) => {
         if (active) setRadioSuggestions(Array.isArray(d.tracks) ? d.tracks : []);
@@ -471,22 +592,24 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [currentTrack]);
+  }, [currentTrack, auth.spotify.authenticated]);
 
-  // Pre-fetch YouTube Music Related shuffle tracks when Shuffle is enabled
+  // Pre-fetch related shuffle tracks when Shuffle is enabled
   useEffect(() => {
     if (!currentTrack || !shuffleEnabled) {
       if (!shuffleEnabled) setShufflePool([]);
       return;
     }
     let active = true;
+    const useSpotifyApi = currentTrack.provider === 'spotify' && auth.spotify.authenticated;
     const q = new URLSearchParams({
       v: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
       exclude: playedShuffleIdsRef.current.slice(0, 40).join(','),
     });
-    fetch(`/api/ytmusic/shuffle?${q.toString()}`)
+    const endpoint = useSpotifyApi ? '/api/spotify/suggestions' : '/api/ytmusic/shuffle';
+    fetch(`${endpoint}?${q.toString()}`)
       .then((r) => r.json())
       .then((d: { tracks?: Track[] }) => {
         if (!active) return;
@@ -499,7 +622,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [currentTrack, shuffleEnabled]);
+  }, [currentTrack, shuffleEnabled, auth.spotify.authenticated]);
 
   const showNotice = useCallback((msg: string) => {
     setStyleToast(msg);
@@ -514,6 +637,13 @@ export function App() {
   const handleSelectTrack = useCallback(
     (track: Track, nextQueue?: Track[]) => {
       setPlayerError(null);
+      if (track.provider === 'spotify') {
+        setSpotifyPlaybackMode(
+          auth.spotify.authenticated && auth.spotify.user?.product !== 'free'
+            ? 'connect'
+            : 'fallback'
+        );
+      }
       if (nextQueue && nextQueue.length > 0) {
         setQueue(nextQueue);
       } else {
@@ -525,7 +655,7 @@ export function App() {
       setCurrentTime(0);
       setAutoPlay(true);
     },
-    [recordHistory]
+    [recordHistory, auth.spotify.authenticated, auth.spotify.user?.product]
   );
 
   const handlePlayNext = useCallback(
@@ -567,8 +697,15 @@ export function App() {
       handleSelectTrack(seed, [seed]);
       showNotice(`Radio · ${seed.title}`);
       try {
-        const q = new URLSearchParams({ v: seed.id, title: seed.title, artist: seed.artist });
-        const res = await fetch(`/api/ytmusic/suggestions?${q.toString()}`);
+        const useSpotifyApi = seed.provider === 'spotify' && auth.spotify.authenticated;
+        const q = new URLSearchParams({
+          v: seed.id,
+          title: seed.title,
+          artist: seed.artist,
+          exclude: seed.id,
+        });
+        const endpoint = useSpotifyApi ? '/api/spotify/suggestions' : '/api/ytmusic/suggestions';
+        const res = await fetch(`${endpoint}?${q.toString()}`);
         const data = (await res.json()) as { tracks?: Track[] };
         const recs = (data.tracks || []).filter((t) => t.id !== seed.id);
         if (recs.length > 0) {
@@ -579,7 +716,7 @@ export function App() {
         // Keep seed playing even if radio fetch fails
       }
     },
-    [handleSelectTrack, showNotice]
+    [handleSelectTrack, showNotice, auth.spotify.authenticated]
   );
 
   const advanceToAutoplayTrack = useCallback(() => {
@@ -686,8 +823,8 @@ export function App() {
   const handleTrackEnded = useCallback(() => {
     if (!currentTrack) return;
     if (repeatMode === 'one') {
-      playerRef.current?.seekTo(0);
-      playerRef.current?.play();
+      getActivePlayer()?.seekTo(0);
+      getActivePlayer()?.play();
       setCurrentTime(0);
       return;
     }
@@ -703,7 +840,7 @@ export function App() {
       return;
     }
 
-    // End of queue: pull fresh YouTube Music Radio recommendations when Autoplay is ON
+    // End of queue: pull fresh recommendations when Autoplay is ON
     if (settings.autoplayEnabled && advanceToAutoplayTrack()) {
       return;
     }
@@ -720,6 +857,7 @@ export function App() {
     advanceToShuffledRelatedTrack,
     advanceToAutoplayTrack,
     handleSelectTrack,
+    getActivePlayer,
   ]);
 
   const togglePlay = useCallback(() => {
@@ -729,19 +867,19 @@ export function App() {
     }
     setPlayerError(null);
     if (isPlaying) {
-      playerRef.current?.pause();
+      getActivePlayer()?.pause();
     } else {
-      playerRef.current?.play();
+      getActivePlayer()?.play();
     }
-  }, [currentTrack, isPlaying, openLibrary]);
+  }, [currentTrack, isPlaying, openLibrary, getActivePlayer]);
 
   const scrubBy = useCallback(
     (deltaSec: number) => {
       const target = Math.max(0, Math.min(duration || 9999, currentTime + deltaSec));
-      playerRef.current?.seekTo(target);
+      getActivePlayer()?.seekTo(target);
       setCurrentTime(target);
     },
-    [currentTime, duration]
+    [currentTime, duration, getActivePlayer]
   );
 
   const toggleFullscreen = useCallback(async () => {
@@ -804,10 +942,45 @@ export function App() {
       });
   }, [isPlaying, settings.animationMode, beatDetector]);
 
-  const handleLogout = useCallback(async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    setAuth((prev) => ({ ...prev, authenticated: false, user: null }));
-  }, []);
+  const handleSelectProvider = useCallback(
+    (provider: MusicProvider) => {
+      updateSettings({ musicProvider: provider });
+      showNotice(provider === 'spotify' ? 'Player · Spotify' : 'Player · YouTube Music');
+    },
+    [updateSettings, showNotice]
+  );
+
+  const handleConnectProvider = useCallback(
+    (provider: MusicProvider) => {
+      if (desktop) {
+        desktop.openAuthLogin(provider);
+        showNotice(`Opening browser for ${provider === 'spotify' ? 'Spotify' : 'YouTube Music'}…`);
+        return;
+      }
+      window.location.assign(
+        provider === 'spotify' ? '/api/auth/spotify/login' : '/api/auth/ytmusic/login'
+      );
+    },
+    [showNotice]
+  );
+
+  const handleDisconnectProvider = useCallback(
+    async (provider: MusicProvider) => {
+      await fetch(provider === 'spotify' ? '/api/auth/spotify/logout' : '/api/auth/ytmusic/logout', {
+        method: 'POST',
+      });
+      setAuth((prev) => ({
+        ...prev,
+        [provider]: { ...prev[provider], authenticated: false, user: null },
+      }));
+      if (provider === 'spotify') {
+        setSpotifyDeviceName(null);
+        setSpotifyPlaybackMode('fallback');
+      }
+      showNotice(`Signed out of ${provider === 'spotify' ? 'Spotify' : 'YouTube Music'}`);
+    },
+    [showNotice]
+  );
 
   const hotHex = settings.ambientOverride ? settings.ambientColor : rgbToHex(palette.hot);
   const deepHex =
@@ -929,7 +1102,7 @@ export function App() {
   const effectiveBackdropStyle = manualBackdropStyle ?? smartBackdrop.style;
   const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
   const effectiveLyricsFont = manualLyricsFont ?? smartLyrics.font;
-  const getPlaybackTime = useCallback(() => playerRef.current?.getTime() ?? null, []);
+  const getPlaybackTime = useCallback(() => getActivePlayer()?.getTime() ?? null, [getActivePlayer]);
 
   const cycleRimStyle = useCallback(() => {
     let nextManual: RimStyle | null;
@@ -1216,29 +1389,74 @@ export function App() {
         />
       )}
 
-      {/* Hidden YouTube IFrame Player API audio controller */}
+      {/* Hidden YouTube IFrame Player API audio controller (YT Music + Spotify in-app fallback) */}
       <YouTubePlayer
-        videoId={currentTrack?.id ?? null}
+        videoId={activeYouTubeVideoId}
         volume={muted ? 0 : volume}
         autoPlay={autoPlay}
         onReady={(handle) => {
-          playerRef.current = handle;
+          ytPlayerRef.current = handle;
         }}
-        onStateChange={setIsPlaying}
+        onStateChange={(playing) => {
+          if (!useSpotifyConnect) setIsPlaying(playing);
+        }}
         onProgress={(cur, dur) => {
+          if (useSpotifyConnect) return;
           setCurrentTime(cur);
           if (dur > 0) setDuration(dur);
         }}
-        onEnded={handleTrackEnded}
+        onEnded={() => {
+          if (!useSpotifyConnect) handleTrackEnded();
+        }}
         onError={(code) => {
+          if (useSpotifyConnect) return;
           if (code === 150 && window.location.hostname === '127.0.0.1') {
             setPlayerError(
               'YouTube blocks embeds on 127.0.0.1. Open http://localhost:5173 for playback.'
             );
           } else {
-            setPlayerError(`YouTube playback unavailable for this track (code ${code}).`);
+            setPlayerError(`Playback unavailable for this track (code ${code}).`);
           }
         }}
+      />
+
+      {/* Headless Spotify Connect controller (falls back to in-app audio if no device or Free) */}
+      <SpotifyConnectPlayer
+        active={useSpotifyConnect}
+        track={isSpotifyTrack ? currentTrack : null}
+        volume={muted ? 0 : volume}
+        autoPlay={autoPlay}
+        onReady={(handle) => {
+          spotifyPlayerRef.current = handle;
+        }}
+        onStateChange={(playing) => {
+          if (useSpotifyConnect) setIsPlaying(playing);
+        }}
+        onProgress={(cur, dur) => {
+          if (!useSpotifyConnect) return;
+          setCurrentTime(cur);
+          if (dur > 0) setDuration(dur);
+        }}
+        onEnded={() => {
+          if (useSpotifyConnect) handleTrackEnded();
+        }}
+        onDeviceChange={setSpotifyDeviceName}
+        onFallbackNeeded={(_track, reason) => {
+          setSpotifyPlaybackMode('fallback');
+          showNotice(
+            reason === 'premium_required'
+              ? 'Spotify Free · Playing in-app audio'
+              : 'Playing in-app · Open Spotify for Connect'
+          );
+        }}
+      />
+
+      <UpdatePrompt
+        status={updateStatus}
+        dismissed={updateDismissed}
+        onDownload={() => desktop?.downloadUpdate()}
+        onInstall={() => desktop?.installUpdate()}
+        onDismiss={() => setUpdateDismissed(true)}
       />
 
       {authBanner && (
@@ -1384,11 +1602,17 @@ export function App() {
             </div>
             <div className="mac-empty-copy">
               <h1>Pick a song to play</h1>
-              <p>Search YouTube Music, explore moods, or paste any track link</p>
+              <p>
+                {settings.musicProvider === 'spotify'
+                  ? 'Search Spotify, browse your library, or paste any Spotify track link'
+                  : 'Search YouTube Music, explore moods, or paste any track link'}
+              </p>
             </div>
             <span className="mac-empty-cta">
               <Search size={14} />
-              <span>Open YouTube Music</span>
+              <span>
+                {settings.musicProvider === 'spotify' ? 'Open Spotify' : 'Open YouTube Music'}
+              </span>
               <kbd>M</kbd>
             </span>
           </button>
@@ -1523,7 +1747,7 @@ export function App() {
                   compact
                   onChange={(sec) => {
                     setCurrentTime(sec);
-                    playerRef.current?.seekTo(sec);
+                    getActivePlayer()?.seekTo(sec);
                   }}
                 />
               </div>
@@ -1607,8 +1831,10 @@ export function App() {
             active={libraryOpen}
             data-library-trigger="true"
             onClick={toggleLibrary}
-            title="YouTube Music (M)"
-            aria-label="YouTube Music Library"
+            title={settings.musicProvider === 'spotify' ? 'Spotify (M)' : 'YouTube Music (M)'}
+            aria-label={
+              settings.musicProvider === 'spotify' ? 'Spotify Library' : 'YouTube Music Library'
+            }
           >
             <ListMusic size={18} />
           </GlassCircleButton>
@@ -1656,6 +1882,10 @@ export function App() {
       <MacSettingsPopover
         open={settingsOpen}
         settings={effectiveRimSettings}
+        auth={auth}
+        spotifyDeviceName={spotifyDeviceName}
+        appVersion={desktop?.appVersion ?? null}
+        updateStatus={updateStatus}
         smartRim={smartRim}
         manualRimStyle={manualRimStyle}
         smartBackdrop={smartBackdrop}
@@ -1676,6 +1906,12 @@ export function App() {
         }}
         onToggleMute={() => setMuted((m) => !m)}
         onChange={updateSettings}
+        onSelectProvider={handleSelectProvider}
+        onConnectProvider={handleConnectProvider}
+        onDisconnectProvider={handleDisconnectProvider}
+        onCheckForUpdates={() => desktop?.checkForUpdates()}
+        onDownloadUpdate={() => desktop?.downloadUpdate()}
+        onInstallUpdate={() => desktop?.installUpdate()}
         onSelectRimStyle={(choice) => setManualRimStyle(choice === 'auto' ? null : choice)}
         onSelectBackdropStyle={(choice) => {
           setManualBackdropStyle(choice === 'auto' ? null : choice);
@@ -1687,12 +1923,15 @@ export function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* Sleek Embedded YouTube Music Liquid-Glass Sheet */}
+      {/* Sleek Embedded Music Library Liquid-Glass Sheet (YouTube Music / Spotify) */}
       <LibraryPanel
         open={libraryOpen}
+        provider={settings.musicProvider}
         tab={libraryTab}
         onTabChange={setLibraryTab}
         auth={auth}
+        spotifyDeviceName={spotifyDeviceName}
+        spotifyPlaybackMode={spotifyPlaybackMode}
         currentTrack={displayTrack}
         isPlaying={isPlaying}
         queue={queue}
@@ -1713,14 +1952,19 @@ export function App() {
         onToggleShuffle={() =>
           setShuffleEnabled((v) => {
             const next = !v;
-            showNotice(next ? 'Shuffle · Related YouTube Music' : 'Shuffle · Off');
+            showNotice(
+              next
+                ? `Shuffle · Related ${settings.musicProvider === 'spotify' ? 'Spotify' : 'YouTube Music'}`
+                : 'Shuffle · Off'
+            );
             return next;
           })
         }
         onCycleRepeat={() =>
           setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
         }
-        onLogout={handleLogout}
+        onConnectProvider={handleConnectProvider}
+        onDisconnectProvider={handleDisconnectProvider}
         onClose={() => setLibraryOpen(false)}
       />
 

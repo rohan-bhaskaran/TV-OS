@@ -40,13 +40,16 @@ describe('Motion artwork & catalog matcher', () => {
     expect(rightAlbum).toBeGreaterThan(otherAlbum);
   });
 
-  it('strictly allowlists only HTTPS YouTube and Apple media hosts', () => {
+  it('strictly allowlists only HTTPS YouTube, Apple, Cover Art Archive, and Spotify media hosts', () => {
     expect(isAllowedMediaUrl('https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg')).toBe(true);
     expect(isAllowedMediaUrl('https://mvod.itunes.apple.com/itunes-assets/video.m3u8')).toBe(true);
     expect(isAllowedMediaUrl('https://i.ytimg.com/vi/ApXoWvfEYVU/hqdefault.jpg')).toBe(true);
     expect(isAllowedMediaUrl('https://coverartarchive.org/release/abc/front-1200')).toBe(true);
     expect(isAllowedMediaUrl('https://ia803202.us.archive.org/30/items/mbid/thumb1200.jpg')).toBe(true);
+    expect(isAllowedMediaUrl('https://i.scdn.co/image/ab67616d0000b273123456')).toBe(true);
+    expect(isAllowedMediaUrl('https://image-cdn-ak.spotifycdn.com/image/abc')).toBe(true);
     expect(isAllowedMediaUrl('http://is1-ssl.mzstatic.com/insecure.jpg')).toBe(false);
+    expect(isAllowedMediaUrl('http://i.scdn.co/insecure.jpg')).toBe(false);
     expect(isAllowedMediaUrl('https://evil.example.com/ssrf.jpg')).toBe(false);
   });
 
