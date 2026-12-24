@@ -1196,50 +1196,10 @@ body,
   flex: 1;
 }
 
-/* Display Selector Card */
-.mac-display-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .mac-subhead {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-2);
-}
-
-.mac-display-card {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 11px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-.mac-display-card.is-selected {
-  border-color: var(--apple-blue);
-  background: rgba(10, 132, 255, 0.16);
-}
-
-.mac-display-icon {
-  color: var(--apple-blue);
-  flex-shrink: 0;
-}
-
-.mac-display-name {
-  flex: 1;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.mac-display-check {
-  color: var(--apple-blue);
-  flex-shrink: 0;
 }
 
 .mac-beat-row {
@@ -2192,15 +2152,14 @@ body,
   font-weight: 700;
 }
 
-/* 10. NATIVE DESIGN (Messages) — iOS Messages thread */
+/* 10. TEXTING — clean message bubbles without overlapping corner tail boxes */
 .verci-messages-thread {
   width: min(560px, 90vw);
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 10px;
-  padding: 28px 12px 10px;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 100%);
+  padding: 20px 12px 10px;
 }
 
 .verci-imsg-row {
@@ -2219,66 +2178,53 @@ body,
 .verci-imsg-bubble {
   position: relative;
   max-width: 84%;
-  padding: 13px 20px;
+  padding: 12px 19px;
   border-radius: 22px;
   font-size: 23px;
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.012em;
   color: #ffffff;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.46);
-  animation: imsgPopIn 0.34s var(--spring);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  transition: opacity 0.3s ease, transform 0.3s var(--spring);
+  animation: imsgPopIn 0.32s var(--spring);
 }
 
 .verci-imsg-bubble.is-sent {
-  background: #0a84ff;
+  background: linear-gradient(180deg, #1b8cff 0%, #0a78ff 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .verci-imsg-bubble.is-received {
-  background: rgba(38, 38, 40, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(20px);
+  background: rgba(34, 34, 38, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
 
 .verci-imsg-bubble.is-sent.has-tail {
   border-bottom-right-radius: 6px;
 }
 
-.verci-imsg-bubble.is-sent.has-tail::after {
-  content: '';
-  position: absolute;
-  right: -6px;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  background: #0a84ff;
-  border-bottom-left-radius: 12px;
-  clip-path: polygon(0 0, 60% 0, 100% 100%, 0 100%);
-}
-
 .verci-imsg-bubble.is-received.has-tail {
   border-bottom-left-radius: 6px;
 }
 
-.verci-imsg-bubble.is-received.has-tail::after {
-  content: '';
-  position: absolute;
-  left: -6px;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  background: rgba(38, 38, 40, 0.92);
-  border-bottom-right-radius: 12px;
-  clip-path: polygon(40% 0, 100% 0, 100% 100%, 0 100%);
+.verci-imsg-bubble.is-past {
+  box-shadow: none;
 }
 
 .verci-imsg-word {
-  display: inline;
+  display: inline-block;
+  margin-right: 0.26em;
+}
+
+.verci-imsg-word:last-child {
+  margin-right: 0;
 }
 
 .verci-imsg-word.is-fresh {
-  display: inline-block;
-  animation: wordArrive 0.28s var(--spring);
+  animation: wordArrive 0.26s var(--spring);
 }
 
 @keyframes wordArrive {
@@ -2305,7 +2251,7 @@ body,
   }
 }
 
-/* 11. NATIVE DESIGN MONEY (Mac) — Apple Cash / Wallet payment feed */
+/* 11. GPAY — UPI payment feed in Rupees */
 .verci-money-shell {
   width: min(540px, 90vw);
   display: flex;
@@ -2331,6 +2277,10 @@ body,
   font-size: 13px;
   font-weight: 700;
   color: #ffffff;
+}
+
+.verci-gpay-icon {
+  color: #4285f4;
 }
 
 .verci-money-balance {
@@ -3784,8 +3734,10 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   height: 33px;
+  padding: 0 8px;
+  white-space: nowrap;
   border-radius: 11px;
   border: 1px solid rgba(255, 255, 255, 0.13);
   background: rgba(255, 255, 255, 0.07);
@@ -4139,16 +4091,19 @@ body,
   }
 }
 
-/* Floating player: the detached and in-app surfaces share the same controls. */
+/* Floating player: aesthetic OLED pitch-black canvas with matching liquid-glass icon buttons. */
 .floating-player-window {
-  background: #09090d;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000000;
 }
 
 .floating-player {
   display: flex;
   flex-direction: column;
   color: var(--ink);
-  background: linear-gradient(145deg, color-mix(in srgb, var(--hot) 24%, #17171d), color-mix(in srgb, var(--deep) 19%, #0b0b10) 78%);
+  background: radial-gradient(circle at 50% 0%, #09090c 0%, #020203 48%, #000000 100%);
   overflow: hidden;
 }
 
@@ -4164,13 +4119,13 @@ body,
   top: 12px;
   right: 12px;
   z-index: 43;
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  box-shadow: var(--glass-specular), 0 16px 44px rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 22px 58px rgba(0, 0, 0, 0.92);
 }
 
 .floating-player.is-inline.is-compact {
-  width: min(304px, calc(100vw - 24px));
+  width: min(344px, calc(100vw - 24px));
 }
 
 .floating-player.is-inline.is-expanded {
@@ -4187,39 +4142,65 @@ body,
   display: flex;
   width: 100%;
   height: 100%;
-  min-height: 44px;
-  padding: 6px;
-  gap: 3px;
+  min-height: 0;
+  padding: 6px 8px;
+  gap: 5px;
   align-items: center;
   justify-content: center;
 }
 
 .floating-player.is-expanded .floating-player-controls {
   height: auto;
+  min-height: 46px;
+  padding: 7px 8px;
   flex: 0 0 auto;
 }
 
 .floating-player-button {
   display: grid;
   place-items: center;
-  flex: 0 1 34px;
+  flex: 0 1 32px;
   min-width: 24px;
-  height: 34px;
+  height: 32px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  color: var(--ink);
-  background: transparent;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  color: #ffffff;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  box-shadow:
+    var(--glass-specular),
+    0 8px 20px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
   cursor: pointer;
+  transition:
+    transform 0.16s var(--spring),
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
 
-.floating-player-button:hover,
+.floating-player-button:hover:not(:disabled),
 .floating-player-button:focus-visible {
-  background: var(--glass-btn-hover);
-  border-color: var(--glass-border);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+  transform: scale(1.06);
 }
 
-.floating-player-button:disabled { opacity: 0.35; cursor: default; }
+.floating-player-button:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.floating-player-button:disabled { opacity: 0.32; cursor: default; }
 
 .floating-player-button:focus-visible {
   outline: 2px solid var(--apple-blue);
@@ -4227,22 +4208,26 @@ body,
 }
 
 .floating-player-button.is-play {
-  background: color-mix(in srgb, var(--hot) 24%, var(--glass-btn));
-  border-color: color-mix(in srgb, var(--hot) 45%, var(--glass-border));
-  border-radius: 50%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
 }
 
-.floating-player-button.is-small { flex-basis: 26px; min-width: 22px; height: 26px; }
+.floating-player-button.is-small { flex-basis: 24px; min-width: 22px; height: 24px; }
 
 .floating-player-strip {
   display: flex;
   flex: 0 0 28px;
   align-items: center;
-  gap: 2px;
-  padding: 2px 6px 0;
+  gap: 4px;
+  padding: 3px 7px 0;
 }
 
-.floating-player-strip .floating-player-button { flex: 0 0 26px; height: 24px; }
+.floating-player-strip .floating-player-button { flex: 0 0 24px; height: 24px; }
 .floating-player-strip-gap { flex: 1; }
 
 .floating-player.is-frameless .floating-player-controls { min-height: 0; }
@@ -4253,30 +4238,39 @@ body,
 .floating-player.is-frameless button,
 .floating-player.is-frameless input { -webkit-app-region: no-drag; }
 
-.floating-player-button.is-on { color: color-mix(in srgb, var(--hot) 55%, white); background: color-mix(in srgb, var(--hot) 20%, transparent); }
+.floating-player-button.is-on {
+  color: #ffffff;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.42);
+}
 
 .floating-player-volume {
   flex: 1;
   min-width: 0;
-  accent-color: color-mix(in srgb, var(--hot) 60%, white);
+  accent-color: #ffffff;
   cursor: pointer;
 }
 
-.floating-player-volume:focus-visible { outline: 1px solid color-mix(in srgb, var(--hot) 45%, transparent); outline-offset: 4px; border-radius: 6px; }
+.floating-player-volume:focus-visible { outline: 1px solid rgba(255, 255, 255, 0.45); outline-offset: 4px; border-radius: 6px; }
 
 .floating-player-volume-value {
   width: 38px;
   font-size: 12px;
+  color: #ffffff;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .floating-player-divider {
   width: 1px;
-  height: 22px;
+  height: 20px;
   flex: 0 0 1px;
   margin: 0 2px;
-  background: var(--glass-border);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .floating-player-track {
@@ -4298,9 +4292,9 @@ body,
   border-radius: 12px;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1px solid var(--glass-border);
-  background: rgba(0, 0, 0, 0.24);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38), 0 0 25px -8px var(--hot);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #050507;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.78);
 }
 
 .floating-player-poster img {
@@ -4419,10 +4413,15 @@ body,
 .is-future-lyrics .verci-cinema-next + .verci-cinema-next,
 .is-future-lyrics .verci-neon-next + .verci-neon-next { opacity: 0.68; }
 .is-future-lyrics .verci-neon-word.is-upcoming { opacity: 0.5; filter: none; }
-.is-future-lyrics .verci-imsg-word { margin-right: 0.26em; }
 .verci-imsg-word.is-ahead { opacity: 0.5; }
-.verci-imsg-bubble.is-upcoming { opacity: 0.62; font-size: 19px; box-shadow: none; }
-.verci-imsg-row:last-child > .verci-imsg-bubble.is-upcoming { opacity: 0.45; }
+.verci-imsg-bubble.is-upcoming {
+  opacity: 0.56;
+  font-size: 19px;
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.verci-imsg-row:last-child > .verci-imsg-bubble.is-upcoming { opacity: 0.38; }
 .verci-money-card.is-upcoming,
 .verci-notif-card.is-upcoming { opacity: 0.68; transform: scale(0.96); }
 .verci-money-card.is-upcoming:last-child,

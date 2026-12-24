@@ -589,6 +589,53 @@ interface LrcLibRecord {
   instrumental?: boolean;
 }
 
+const LRC_LINE_TS_RE = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+
+/**
+ * Rejects malformed/collapsed LRCLIB synced submissions where all timestamps are
+ * crammed into a few seconds or heavily duplicated relative to track duration.
+ */
+function isValidSyncedLyrics(syncedLyrics: string | null | undefined, expectedDurationSec: number): boolean {
+  if (!syncedLyrics) return false;
+  const times: number[] = [];
+  for (const rawLine of syncedLyrics.split(/\r?\n/)) {
+    LRC_LINE_TS_RE.lastIndex = 0;
+    const lineTimes: number[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = LRC_LINE_TS_RE.exec(rawLine)) !== null) {
+      const f = m[3] || '0';
+      lineTimes.push(Number(m[1]) * 60 + Number(m[2]) + Number(f) / Math.pow(10, f.length));
+    }
+    if (lineTimes.length === 0) continue;
+    const text = rawLine.replace(LRC_LINE_TS_RE, '').trim();
+    if (!text) continue;
+    for (const t of lineTimes) times.push(t);
+  }
+  if (times.length < 3) return false;
+  times.sort((a, b) => a - b);
+  const first = times[0];
+  const last = times[times.length - 1];
+  const span = last - first;
+
+  if (expectedDurationSec >= 45) {
+    const minSpan = Math.max(15, Math.min(35, expectedDurationSec * 0.25));
+    if (span < minSpan) return false;
+    if (first > expectedDurationSec * 0.8) return false;
+  } else if (span < 5) {
+    return false;
+  }
+
+  if (times.length >= 8) {
+    let collapsed = 0;
+    for (let i = 1; i < times.length; i++) {
+      if (times[i] - times[i - 1] < 0.25) collapsed++;
+    }
+    if (collapsed / (times.length - 1) > 0.35) return false;
+  }
+
+  return true;
+}
+
 function pickBestLrcRecord(
   list: LrcLibRecord[],
   track: string,
@@ -598,23 +645,30 @@ function pickBestLrcRecord(
 ): LrcLibRecord | null {
   if (list.length === 0) return null;
   const scored = list.map((rec) => {
+    const refDuration = durationSec > 0 ? durationSec : typeof rec.duration === 'number' ? rec.duration : 0;
+    const hasValidSynced = isValidSyncedLyrics(rec.syncedLyrics, refDuration);
+    const sanitized: LrcLibRecord =
+      rec.syncedLyrics && !hasValidSynced ? { ...rec, syncedLyrics: null } : rec;
+
     let score = scoreCatalogMatch(
       track,
       artist,
-      rec.trackName ?? '',
-      rec.artistName ?? '',
+      sanitized.trackName ?? '',
+      sanitized.artistName ?? '',
       album,
-      rec.albumName ?? ''
+      sanitized.albumName ?? ''
     );
-    if (rec.syncedLyrics) score += 40;
-    if (durationSec > 0 && typeof rec.duration === 'number' && rec.duration > 0) {
-      const diff = Math.abs(rec.duration - durationSec);
-      if (diff <= 3) score += 35;
-      else if (diff <= 8) score += 20;
-      else if (diff <= 20) score += 5;
-      else score -= Math.min(35, Math.round(diff * 0.5));
+    if (hasValidSynced) score += 55;
+    else if (rec.syncedLyrics) score -= 40;
+    if (durationSec > 0 && typeof sanitized.duration === 'number' && sanitized.duration > 0) {
+      const diff = Math.abs(sanitized.duration - durationSec);
+      if (diff <= 1.5) score += 60;
+      else if (diff <= 3.5) score += 45;
+      else if (diff <= 7) score += 22;
+      else if (diff <= 14) score += 4;
+      else score -= Math.min(70, Math.round(diff * 1.25));
     }
-    return { rec, score };
+    return { rec: sanitized, score };
   });
   scored.sort((a, b) => b.score - a.score);
   return scored[0]?.rec ?? null;
@@ -656,7 +710,13 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
       getUrl.searchParams.set('duration', String(durationNum));
       const directRes = await fetch(getUrl, { headers });
       if (directRes.ok) {
-        result = (await directRes.json()) as LrcLibRecord;
+        const direct = (await directRes.json()) as LrcLibRecord;
+        const refDur = durationNum || (typeof direct.duration === 'number' ? direct.duration : 0);
+        if (direct.syncedLyrics && !isValidSyncedLyrics(direct.syncedLyrics, refDur)) {
+          result = { ...direct, syncedLyrics: null };
+        } else {
+          result = direct;
+        }
       }
     }
 

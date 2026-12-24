@@ -63,6 +63,7 @@ import {
   VERCI_STYLES,
   VERCI_STYLE_LABELS,
 } from './lyrics/verciCatalog';
+import { parseLrc } from './lyrics/lrcParser';
 import { BeatDetector } from './audio/beatDetector';
 
 const RIM_STYLE_ORDER: RimStyle[] = [
@@ -189,7 +190,9 @@ export function App() {
   const motionVideoRef = useRef<HTMLVideoElement | null>(null);
   const bloomRef = useRef<number>(0);
   const lyricsFetchedTrackRef = useRef<string | null>(null);
+  const lyricsFetchedDurationRef = useRef<number>(0);
   const hasSyncedLyricsRef = useRef<boolean>(false);
+  const lyricsTrackDurationRef = useRef<number | null>(null);
   const playedShuffleIdsRef = useRef<string[]>(history[0] ? [history[0].id] : []);
 
   useEffect(() => {
@@ -349,27 +352,43 @@ export function App() {
 
   const lyricsDurationHint = currentTrack
     ? currentTrack.duration > 0
-      ? currentTrack.duration
+      ? Math.round(currentTrack.duration)
       : duration >= 10
-        ? Math.round(duration / 5) * 5
+        ? Math.round(duration)
         : 0
     : 0;
 
   useEffect(() => {
     if (!currentTrack) {
       lyricsFetchedTrackRef.current = null;
+      lyricsFetchedDurationRef.current = 0;
       hasSyncedLyricsRef.current = false;
+      lyricsTrackDurationRef.current = null;
       setLyrics(null);
       setLyricsLoading(false);
       return;
     }
     const isNewTrack = lyricsFetchedTrackRef.current !== currentTrack.id;
-    if (!isNewTrack && hasSyncedLyricsRef.current) return;
+    const fetchedWithZeroDuration =
+      !isNewTrack &&
+      lyricsFetchedDurationRef.current === 0 &&
+      lyricsDurationHint >= 10;
+    const fetchedDurationMismatched =
+      fetchedWithZeroDuration &&
+      (lyricsTrackDurationRef.current === null ||
+        Math.abs(lyricsTrackDurationRef.current - lyricsDurationHint) > 2.5);
+
+    if (!isNewTrack && hasSyncedLyricsRef.current && !fetchedDurationMismatched) return;
+    if (!isNewTrack && !fetchedWithZeroDuration && lyricsFetchedDurationRef.current === lyricsDurationHint) {
+      return;
+    }
 
     let active = true;
+    lyricsFetchedTrackRef.current = currentTrack.id;
+    lyricsFetchedDurationRef.current = lyricsDurationHint;
     if (isNewTrack) {
-      lyricsFetchedTrackRef.current = currentTrack.id;
       hasSyncedLyricsRef.current = false;
+      lyricsTrackDurationRef.current = null;
       setLyricsLoading(true);
       setLyrics(null);
     }
@@ -385,6 +404,7 @@ export function App() {
       .then((d: LyricsResult) => {
         if (!active) return;
         if (d.syncedLyrics) hasSyncedLyricsRef.current = true;
+        lyricsTrackDurationRef.current = typeof d.trackDuration === 'number' ? d.trackDuration : null;
         setLyrics(d);
       })
       .catch(() => {
@@ -736,6 +756,8 @@ export function App() {
     }
   }, []);
 
+  const desktopAutoSyncAttemptedRef = useRef(false);
+
   const handleToggleAudioSync = useCallback(async () => {
     setAudioSyncError(null);
     if (beatDetector.isActive) {
@@ -745,7 +767,10 @@ export function App() {
       return;
     }
     try {
-      await beatDetector.startTabAudioCapture();
+      await beatDetector.startTabAudioCapture(() => {
+        setAudioSyncActive(false);
+        setBpm(null);
+      });
       setAudioSyncActive(true);
       updateSettings({ animationMode: 'music_sync' });
     } catch (err) {
@@ -753,6 +778,31 @@ export function App() {
       setAudioSyncError(err instanceof Error ? err.message : 'Audio capture was cancelled.');
     }
   }, [beatDetector, updateSettings]);
+
+  // In the Electron desktop shell, system audio loopback is granted silently without a picker
+  useEffect(() => {
+    if (
+      !desktop ||
+      !isPlaying ||
+      settings.animationMode !== 'music_sync' ||
+      beatDetector.isActive ||
+      desktopAutoSyncAttemptedRef.current
+    ) {
+      return;
+    }
+    desktopAutoSyncAttemptedRef.current = true;
+    void beatDetector
+      .startTabAudioCapture(() => {
+        setAudioSyncActive(false);
+        setBpm(null);
+      })
+      .then(() => {
+        setAudioSyncActive(true);
+      })
+      .catch(() => {
+        // Fall back gracefully to song-clock synced pulse if loopback is unavailable
+      });
+  }, [isPlaying, settings.animationMode, beatDetector]);
 
   const handleLogout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -844,6 +894,37 @@ export function App() {
         : { style: 'liquid_wave' as BackdropStyle, reason: 'Balanced studio liquid motion' },
     [displayTrack, palette, bpm, lyrics?.instrumental, activeHasMotionVideo]
   );
+
+  const lyricCueTimes = useMemo(() => {
+    if (!lyrics?.syncedLyrics) return [] as number[];
+    return parseLrc(lyrics.syncedLyrics)
+      .filter((l) => l.text.trim().length > 0)
+      .map((l) => l.time);
+  }, [lyrics?.syncedLyrics]);
+
+  const estimatedTrackBpm = useMemo(() => {
+    if (bpm !== null && bpm >= 55 && bpm <= 220) return bpm;
+    if (lyricCueTimes.length >= 6) {
+      const gaps: number[] = [];
+      for (let i = 1; i < lyricCueTimes.length; i++) {
+        const g = lyricCueTimes[i] - lyricCueTimes[i - 1];
+        if (g >= 1.2 && g <= 6.0) gaps.push(g);
+      }
+      if (gaps.length >= 4) {
+        gaps.sort((a, b) => a - b);
+        const medianGap = gaps[Math.floor(gaps.length / 2)];
+        // Typical 4-beat or 8-beat phrase duration mapped cleanly into 82..142 BPM
+        let derived = Math.round((4 * 60) / medianGap);
+        while (derived > 144) derived = Math.round(derived / 2);
+        while (derived < 78) derived = Math.round(derived * 2);
+        return Math.max(78, Math.min(144, derived));
+      }
+    }
+    const text = displayTrack ? `${displayTrack.title} ${displayTrack.artist} ${displayTrack.album}` : '';
+    if (/\b(acoustic|piano|ballad|ambient|lofi|slow|lullaby|rain|nocturne)\b/i.test(text)) return 86;
+    if (/\b(remix|club|rave|dance|hyper|turbo|synth|electric|disco|funk|blinding|party)\b/i.test(text)) return 126;
+    return 112;
+  }, [bpm, lyricCueTimes, displayTrack]);
 
   const effectiveBackdropStyle = manualBackdropStyle ?? smartBackdrop.style;
   const effectiveLyricsStyle = manualLyricsStyle ?? smartLyrics.style;
@@ -1114,6 +1195,9 @@ export function App() {
           isPlaying={isPlaying}
           beatDetector={beatDetector}
           bloomRef={bloomRef}
+          getPlaybackTime={getPlaybackTime}
+          lyricCueTimes={lyricCueTimes}
+          estimatedBpm={estimatedTrackBpm}
           onBpmChange={setBpm}
         />
       )}
@@ -1125,6 +1209,9 @@ export function App() {
           isPlaying={isPlaying}
           beatDetector={beatDetector}
           bloomRef={bloomRef}
+          getPlaybackTime={getPlaybackTime}
+          lyricCueTimes={lyricCueTimes}
+          estimatedBpm={estimatedTrackBpm}
           onBpmChange={setBpm}
         />
       )}
@@ -1311,10 +1398,14 @@ export function App() {
           <button
             type="button"
             className={`mac-art-bezel ${isPlaying ? 'is-playing' : ''} ${albumExpanded ? 'is-hidden-source' : ''}`}
-            onClick={() => setAlbumExpanded(true)}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setAlbumExpanded(true);
+            }}
             title="Expand full-bleed artwork (E)"
             aria-label="Expand full-bleed artwork"
             aria-hidden={albumExpanded}
+            inert={albumExpanded}
             tabIndex={albumExpanded ? -1 : 0}
           >
             <div className="mac-art-inner">

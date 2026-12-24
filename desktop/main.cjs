@@ -42,7 +42,7 @@ function childOptions(name) {
       minHeight: 48,
       maximizable: false,
       fullscreenable: false,
-      backgroundColor: '#09090d',
+      backgroundColor: '#000000',
       title: 'TV-OS overlay',
       webPreferences: childWebPreferences,
     };

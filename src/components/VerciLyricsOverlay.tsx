@@ -1076,7 +1076,7 @@ function NativeActiveWords({
         key={wi}
         className={`verci-imsg-word ${wi === wordIndex ? 'is-fresh' : ''} ${sung ? '' : 'is-ahead'}`}
       >
-        {showAll ? w.text : `${w.text} `}
+        {w.text}
       </span>
     );
   });
@@ -1093,10 +1093,10 @@ function NativeMessagesScene({
 }) {
   if (state.lineIndex < 0) return null;
 
-  const start = Math.max(0, state.lineIndex - (upcoming.length > 0 ? 1 : 4));
+  const start = Math.max(0, state.lineIndex - (upcoming.length > 0 ? 1 : 3));
   const windowLines = timedLines.slice(start, state.lineIndex + 1);
 
-  // Alternate sender groups of 1-2 lines so consecutive lines stack with authentic tails
+  // Alternate sender groups of 1-2 lines so consecutive lines stack cleanly
   const senderOf = (idx: number): 'sent' | 'received' => {
     const group = Math.floor(idx / 2);
     return group % 2 === 0 ? 'sent' : 'received';
@@ -1107,6 +1107,7 @@ function NativeMessagesScene({
       {windowLines.map((line, i) => {
         const absIdx = start + i;
         const isCurrent = absIdx === state.lineIndex;
+        const age = state.lineIndex - absIdx;
         const sender = senderOf(absIdx);
         const nextSameSender =
           absIdx < state.lineIndex && senderOf(absIdx + 1) === sender;
@@ -1114,10 +1115,11 @@ function NativeMessagesScene({
         return (
           <div key={absIdx} className={`verci-imsg-row is-${sender}`}>
             <div
-              className={`verci-imsg-bubble is-${sender} ${hasTail ? 'has-tail' : ''} ${isCurrent ? 'is-active' : ''}`}
+              className={`verci-imsg-bubble is-${sender} ${hasTail ? 'has-tail' : ''} ${isCurrent ? 'is-active' : 'is-past'}`}
+              style={!isCurrent ? { opacity: Math.max(0.36, 1 - age * 0.22) } : undefined}
             >
               {isCurrent
-                  ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
+                ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
                 : line.text}
             </div>
           </div>
@@ -1130,6 +1132,13 @@ function NativeMessagesScene({
       ))}
     </div>
   );
+}
+
+function formatInr(amount: number): string {
+  return amount.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 function NativeMoneyScene({
@@ -1147,16 +1156,16 @@ function NativeMoneyScene({
 
   const start = Math.max(0, state.lineIndex - (upcoming.length > 0 ? 0 : 3));
   const windowLines = timedLines.slice(start, state.lineIndex + 1).reverse();
-  const runningBalance = (124.5 + (state.lineIndex + 1) * 7.25).toFixed(2);
+  const runningBalance = formatInr(4250 + (state.lineIndex + 1) * 185.5);
 
   return (
     <div className="verci-money-shell">
       <div className="verci-money-header">
         <div className="verci-money-pill">
-          <CreditCard size={14} />
-          <span>Apple Cash</span>
+          <CreditCard size={14} className="verci-gpay-icon" />
+          <span>GPay</span>
         </div>
-        <div className="verci-money-balance">${runningBalance}</div>
+        <div className="verci-money-balance">₹{runningBalance}</div>
       </div>
 
       <div className="verci-money-list">
@@ -1164,7 +1173,9 @@ function NativeMoneyScene({
           const absIdx = state.lineIndex - idx;
           const isCurrent = absIdx === state.lineIndex;
           const isCredit = absIdx % 3 !== 1;
-          const amount = (2.4 + ((absIdx * 7 + line.words.length * 3) % 45) + 0.15 * (absIdx % 6)).toFixed(2);
+          const amount = formatInr(
+            120 + ((absIdx * 47 + line.words.length * 23) % 850) + (absIdx % 4) * 0.25
+          );
           const icon = matchWordIcon(line.text) ?? 'coins';
 
           return (
@@ -1178,7 +1189,7 @@ function NativeMoneyScene({
               <div className="verci-money-meta">
                 <div className="verci-money-title">
                   {isCurrent
-                  ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
+                    ? <NativeActiveWords line={line} wordIndex={state.wordIndex} showAll={upcoming.length > 0} />
                     : line.text}
                 </div>
                 <div className="verci-money-sub">
@@ -1186,7 +1197,7 @@ function NativeMoneyScene({
                 </div>
               </div>
               <div className={`verci-money-amount ${isCredit ? 'is-credit' : ''}`}>
-                {isCredit ? `+$${amount}` : `-$${amount}`}
+                {isCredit ? `+₹${amount}` : `-₹${amount}`}
               </div>
             </div>
           );
@@ -1378,8 +1389,8 @@ function MusicalWaitingScene({
    MAIN FULL-SCREEN ARTWORK OVERLAY COMPONENT
    ============================================================================ */
 
-// Small visual lead (+120ms) so word entrance animations hit right on the vocal attack
-const VISUAL_ATTACK_LEAD_SEC = 0.12;
+// Exact timestamp alignment (user Timing nudge in Settings shifts +/- for Bluetooth/audio delay)
+const VISUAL_ATTACK_LEAD_SEC = 0;
 
 export function VerciLyricsOverlay({
   visible,
@@ -1411,6 +1422,7 @@ export function VerciLyricsOverlay({
   // Drift-free 60 FPS playback clock that ONLY commits React state when visible lyric state changes
   // (avoids 60 FPS React re-renders fighting the WebGL motion artwork video compositor)
   const anchorRef = useRef({ rawTime: currentTime, atMs: performance.now() });
+  const lastLiveSampleRef = useRef<number | null>(null);
   const getPlaybackTimeRef = useRef(getPlaybackTime);
   getPlaybackTimeRef.current = getPlaybackTime;
   const needsContinuousProgress =
@@ -1428,13 +1440,32 @@ export function VerciLyricsOverlay({
   useEffect(() => {
     const trackChanged = lastTrackIdRef.current !== track.id;
     lastTrackIdRef.current = track.id;
-    const delta = Math.abs(currentTime - anchorRef.current.rawTime);
-    if (trackChanged || !isPlaying || delta > 0.65) {
-      anchorRef.current = { rawTime: currentTime, atMs: performance.now() };
+    const live = getPlaybackTimeRef.current?.();
+    const baseTime =
+      !trackChanged && typeof live === 'number' && Number.isFinite(live) ? live : currentTime;
+    const delta = Math.abs(baseTime - anchorRef.current.rawTime);
+    if (trackChanged || !isPlaying || delta > 0.45) {
+      anchorRef.current = { rawTime: baseTime, atMs: performance.now() };
+      lastLiveSampleRef.current = typeof live === 'number' ? live : null;
       lastCommitSigRef.current = '';
-      setRenderTime(currentTime);
+      setRenderTime(baseTime);
     }
   }, [currentTime, isPlaying, track.id]);
+
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+
+  // Re-lock immediately when overlay becomes visible, lyrics finish loading, or offset/style changes
+  useEffect(() => {
+    if (!visible) return;
+    const live = getPlaybackTimeRef.current?.();
+    const baseTime =
+      typeof live === 'number' && Number.isFinite(live) ? live : currentTimeRef.current;
+    anchorRef.current = { rawTime: baseTime, atMs: performance.now() };
+    lastLiveSampleRef.current = typeof live === 'number' ? live : null;
+    lastCommitSigRef.current = '';
+    setRenderTime(baseTime);
+  }, [visible, timedLines, style, syncOffset]);
 
   useEffect(() => {
     if (!visible || !isPlaying) return;
@@ -1444,16 +1475,27 @@ export function VerciLyricsOverlay({
     const tick = () => {
       rafId = view.requestAnimationFrame(tick);
       const nowMs = performance.now();
+      const prevElapsed = Math.min(1.5, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
+      const projected = anchorRef.current.rawTime + prevElapsed;
 
       const live = getPlaybackTimeRef.current?.();
       if (typeof live === 'number' && Number.isFinite(live)) {
-        const diff = live - anchorRef.current.rawTime;
-        if (Math.abs(diff) > 0.004) {
-          anchorRef.current = { rawTime: live, atMs: nowMs };
+        const lastSample = lastLiveSampleRef.current;
+        const sampleChanged = lastSample === null || Math.abs(live - lastSample) > 0.004;
+        if (sampleChanged) {
+          lastLiveSampleRef.current = live;
+          const drift = live - projected;
+          if (Math.abs(drift) > 0.35) {
+            // Seek, resume, or initial lock: snap straight to the player's actual time
+            anchorRef.current = { rawTime: live, atMs: nowMs };
+          } else if (live >= anchorRef.current.rawTime - 0.08) {
+            // Smooth monotonic anchor update without tiny backward jitter
+            anchorRef.current = { rawTime: live, atMs: nowMs };
+          }
         }
       }
 
-      const elapsed = Math.min(0.28, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
+      const elapsed = Math.min(1.5, Math.max(0, (nowMs - anchorRef.current.atMs) / 1000));
       const nowSec = anchorRef.current.rawTime + elapsed;
 
       let sig: string;
@@ -1463,7 +1505,7 @@ export function VerciLyricsOverlay({
         const st = getActiveLyricState(timedLines, nowSec, syncOffset + VISUAL_ATTACK_LEAD_SEC);
         const cueCeil = st.nextCueInSec !== null ? Math.ceil(st.nextCueInSec) : -1;
         const progBucket = needsContinuousProgress
-          ? Math.floor(st.wordProgress * 12) + Math.floor(st.lineProgress * 20) * 100
+          ? Math.floor(st.wordProgress * 16) + Math.floor(st.lineProgress * 24) * 100
           : 0;
         sig = `${st.lineIndex}:${st.wordIndex}:${st.waitingForLyrics ? 1 : 0}:${cueCeil}:${progBucket}`;
       }

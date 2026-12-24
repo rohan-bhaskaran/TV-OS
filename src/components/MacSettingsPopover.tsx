@@ -1,10 +1,8 @@
 import { useEffect, useRef } from 'react';
 import {
   Activity,
-  Check,
   ChevronsUpDown,
   Minus,
-  Monitor,
   Plus,
   RotateCcw,
   Volume2,
@@ -127,7 +125,6 @@ export function MacSettingsPopover({
   const editorialStyles = VERCI_STYLES.filter((s) => s.family === 'editorial');
   const kineticStyles = VERCI_STYLES.filter((s) => s.family === 'kinetic');
   const motionStyles = VERCI_STYLES.filter((s) => s.family === 'motion');
-  const nativeStyles = VERCI_STYLES.filter((s) => s.family === 'native');
 
   const nudgeSync = (delta: number) => {
     onChange({
@@ -354,13 +351,6 @@ export function MacSettingsPopover({
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="iOS Screens">
-                    {nativeStyles.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </optgroup>
                 </select>
                 <ChevronsUpDown size={13} className="mac-select-chevron" aria-hidden="true" />
               </div>
@@ -418,7 +408,7 @@ export function MacSettingsPopover({
               <div className="mac-label">Match album cover</div>
               <div className="mac-sublabel">
                 {isNativeLyricsStyle
-                  ? "iPhone screens keep Apple's colors"
+                  ? 'Theme styles keep their own colors'
                   : 'Colors follow what is playing'}
               </div>
             </div>
@@ -510,17 +500,6 @@ export function MacSettingsPopover({
                 <RotateCcw size={11} />
               </button>
             </div>
-          </div>
-        </div>
-
-        <div className="mac-divider" />
-
-        <div className="mac-display-section">
-          <span className="mac-subhead">Display</span>
-          <div className="mac-display-card is-selected">
-            <Monitor size={16} className="mac-display-icon" />
-            <span className="mac-display-name">Primary Display</span>
-            <Check size={16} className="mac-display-check" />
           </div>
         </div>
 

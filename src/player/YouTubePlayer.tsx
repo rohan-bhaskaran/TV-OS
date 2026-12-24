@@ -70,7 +70,7 @@ export interface PlayerHandle {
   pause: () => void;
   seekTo: (sec: number) => void;
   setVolume: (vol: number) => void;
-  getTime: () => number;
+  getTime: () => number | null;
   isPlayingNow: () => boolean;
 }
 
@@ -108,9 +108,14 @@ export function YouTubePlayer({
   const callbacksRef = useRef({ onReady, onStateChange, onProgress, onEnded, onError });
   callbacksRef.current = { onReady, onStateChange, onProgress, onEnded, onError };
 
+  const hasVideo = Boolean(videoId);
+
   useEffect(() => {
+    if (!hasVideo) return;
     let cancelled = false;
     let pollTimer: number | null = null;
+    const initialVideoId = latestPropsRef.current.videoId;
+    if (!initialVideoId) return;
 
     loadYouTubeIframeApi().then((YT) => {
       if (cancelled || !hostRef.current) return;
@@ -121,7 +126,7 @@ export function YouTubePlayer({
       const player = new YT.Player(mount, {
         height: '180',
         width: '320',
-        videoId: videoId ?? undefined,
+        videoId: initialVideoId,
         playerVars: {
           autoplay: 0,
           controls: 0,
@@ -137,9 +142,9 @@ export function YouTubePlayer({
             if (cancelled) return;
             readyRef.current = true;
             const latest = latestPropsRef.current;
-            loadedIdRef.current = videoId;
+            loadedIdRef.current = initialVideoId;
             e.target.setVolume(Math.max(0, Math.min(100, Math.round(latest.volume))));
-            if (latest.videoId && latest.videoId !== videoId) {
+            if (latest.videoId && latest.videoId !== initialVideoId) {
               loadedIdRef.current = latest.videoId;
               switchingUntilRef.current = performance.now() + 1200;
               if (latest.autoPlay) {
@@ -147,6 +152,8 @@ export function YouTubePlayer({
               } else {
                 e.target.cueVideoById(latest.videoId);
               }
+            } else if (latest.autoPlay) {
+              e.target.playVideo();
             }
             callbacksRef.current.onReady({
               play: () => e.target.playVideo(),
@@ -155,14 +162,20 @@ export function YouTubePlayer({
                 const target = Math.max(0, sec);
                 lastProgressRef.current.cur = target;
                 e.target.seekTo(target, true);
+                callbacksRef.current.onProgress(target, Math.max(0, lastProgressRef.current.dur));
               },
               setVolume: (v) => e.target.setVolume(Math.max(0, Math.min(100, Math.round(v)))),
               getTime: () => {
+                if (!readyRef.current || performance.now() < switchingUntilRef.current) {
+                  return null;
+                }
                 try {
+                  const st = e.target.getPlayerState?.();
+                  if (st !== 1 && st !== 2 && st !== 3) return null;
                   const t = e.target.getCurrentTime?.();
-                  return Number.isFinite(t) ? t : 0;
+                  return Number.isFinite(t) ? t : null;
                 } catch {
-                  return 0;
+                  return null;
                 }
               },
               isPlayingNow: () => {
@@ -206,14 +219,14 @@ export function YouTubePlayer({
           const dur = playerRef.current.getDuration?.() ?? 0;
           if (!Number.isFinite(cur) || !Number.isFinite(dur)) return;
           const prev = lastProgressRef.current;
-          if (Math.abs(cur - prev.cur) >= 0.2 || Math.abs(dur - prev.dur) >= 0.5) {
+          if (Math.abs(cur - prev.cur) >= 0.1 || Math.abs(dur - prev.dur) >= 0.5) {
             lastProgressRef.current = { cur, dur };
             callbacksRef.current.onProgress(cur, dur);
           }
         } catch {
           // Ignore transient iframe bridge reads
         }
-      }, 150);
+      }, 100);
     });
 
     return () => {
@@ -227,8 +240,7 @@ export function YouTubePlayer({
       }
       playerRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hasVideo]);
 
   // Load new video when track changes
   useEffect(() => {

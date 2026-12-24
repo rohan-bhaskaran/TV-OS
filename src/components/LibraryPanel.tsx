@@ -953,7 +953,7 @@ export function LibraryPanel({
                   title="Shuffle different related YouTube Music tracks"
                 >
                   <Shuffle size={13} />
-                  <span>{shuffleEnabled ? 'Shuffle · Related' : 'Shuffle'}</span>
+                  <span>{shuffleEnabled ? 'Shuffled' : 'Shuffle'}</span>
                 </button>
                 <button
                   type="button"

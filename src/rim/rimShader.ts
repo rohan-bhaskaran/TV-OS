@@ -302,16 +302,17 @@ void main() {
   float thick = ThickAt(theta) * styleThickBoost;
   float coreA = Sstep(thick, thick - 2.5, d) * saturate(env);
 
-  // Liquid-glass incandescent highlight along the very edge of the rim
+  // Liquid-glass incandescent highlight along the very edge of the rim (reacts to music bloom across all styles)
   float innerLip = Sstep(thick * 0.68, 0.0, d) * saturate(env);
-  vec3 luminousCol = mix(col, vec3(1.0), clamp(innerLip * (0.22 + tipHot * 0.42), 0.0, 0.68));
+  float bloomTip = clamp(tipHot + uBloom * 0.36, 0.0, 1.0);
+  vec3 luminousCol = mix(col, vec3(1.0), clamp(innerLip * (0.22 + bloomTip * 0.44), 0.0, 0.72));
 
   if (uCoreOnly > 0.5) {
     fragColor = vec4(luminousCol * coreA, coreA);
     return;
   }
 
-  float g = clamp(uGlow * (0.34 + 0.68 * env), 0.0, 3.0);
+  float g = clamp(uGlow * (0.34 + 0.68 * env) * (1.0 + uBloom * 0.42), 0.0, 3.0);
   float b = min(g, 1.0);
   float e = max(0.0, g - 1.0) / 2.0;
   float perimeter = 2.0 * (uSizePts.x + uSizePts.y);

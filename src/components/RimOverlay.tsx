@@ -11,6 +11,9 @@ interface RimOverlayProps {
   isPlaying: boolean;
   beatDetector: BeatDetector;
   bloomRef?: MutableRefObject<number>;
+  getPlaybackTime?: () => number | null;
+  lyricCueTimes?: readonly number[];
+  estimatedBpm?: number;
   onBpmChange?: (bpm: number | null) => void;
 }
 
@@ -20,6 +23,9 @@ export function RimOverlay({
   isPlaying,
   beatDetector,
   bloomRef,
+  getPlaybackTime,
+  lyricCueTimes,
+  estimatedBpm,
   onBpmChange,
 }: RimOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -29,9 +35,20 @@ export function RimOverlay({
     settings,
     palette,
     isPlaying,
+    getPlaybackTime,
+    lyricCueTimes,
+    estimatedBpm,
     onBpmChange,
   });
-  stateRef.current = { settings, palette, isPlaying, onBpmChange };
+  stateRef.current = {
+    settings,
+    palette,
+    isPlaying,
+    getPlaybackTime,
+    lyricCueTimes,
+    estimatedBpm,
+    onBpmChange,
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -54,6 +71,8 @@ export function RimOverlay({
     let curDeep = [...stateRef.current.palette.deep] as [number, number, number];
     let curBalance = stateRef.current.palette.balance;
     let lastReportedBpm: number | null = null;
+    let songAnchor = { rawTime: 0, atMs: lastMs, valid: false };
+    let lastLiveSample: number | null = null;
 
     const tick = (nowMs: number) => {
       rafId = view.requestAnimationFrame(tick);
@@ -65,7 +84,15 @@ export function RimOverlay({
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
 
-      const { settings: s, palette: p, isPlaying: playing, onBpmChange: reportBpm } = stateRef.current;
+      const {
+        settings: s,
+        palette: p,
+        isPlaying: playing,
+        getPlaybackTime: readTime,
+        lyricCueTimes: cues,
+        estimatedBpm: tempoBpm,
+        onBpmChange: reportBpm,
+      } = stateRef.current;
 
       const targetHot = s.ambientOverride ? hexToRgb(s.ambientColor) : p.hot;
       const targetDeepRaw = s.ambientOverride ? hexToRgb(s.ambientColor2) : p.deep;
@@ -77,9 +104,26 @@ export function RimOverlay({
       curDeep = lerpRgb(curDeep, targetDeep, colorStep);
       curBalance += (targetBalance - curBalance) * colorStep;
 
+      let songTimeSec: number | null = null;
+      const live = readTime?.();
+      if (typeof live === 'number' && Number.isFinite(live)) {
+        if (lastLiveSample === null || Math.abs(live - lastLiveSample) > 0.004 || !playing) {
+          lastLiveSample = live;
+          songAnchor = { rawTime: live, atMs: nowMs, valid: true };
+        }
+      }
+      if (songAnchor.valid) {
+        const extra = playing ? Math.min(1.5, Math.max(0, (nowMs - songAnchor.atMs) / 1000)) : 0;
+        songTimeSec = songAnchor.rawTime + extra;
+      }
+
       const beat =
         s.animationMode === 'music_sync'
-          ? beatDetector.sample(dt, nowMs, playing)
+          ? beatDetector.sample(dt, nowMs, playing, {
+              songTimeSec,
+              tempoBpm,
+              lyricCueTimes: cues,
+            })
           : undefined;
 
       const frame = clock.step(dt, s.animationMode, playing, beatDetector.isActive, beat);

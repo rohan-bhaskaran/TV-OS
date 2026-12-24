@@ -1,7 +1,7 @@
 import type { LyricsFont, LyricsStyle, RimPalette, Track } from '../types';
 import { rgbToHsv } from '../rim/dominantColors';
 
-export type LyricsStyleFamily = 'editorial' | 'kinetic' | 'motion' | 'native';
+export type LyricsStyleFamily = 'editorial' | 'kinetic' | 'motion';
 
 export interface VerciStyleMeta {
   id: LyricsStyle;
@@ -104,27 +104,7 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
     palette: ['#280D2C', '#732145', '#CF504B', '#EDB37C'],
   },
 
-  // Family 2: Motion scenes (Mac & Windows)
-  {
-    id: 'codestyle',
-    label: 'Terminal',
-    family: 'motion',
-    familyLabel: 'Motion scenes',
-    macOnly: false,
-    usesNativeColors: false,
-    blurb: 'The lyric typed out as code, under a blinking red cursor.',
-    palette: ['#0B0F16', '#151A2D', '#1E3759', '#A83329'],
-  },
-  {
-    id: 'codestyle_visual',
-    label: 'Terminal Icons',
-    family: 'motion',
-    familyLabel: 'Motion scenes',
-    macOnly: false,
-    usesNativeColors: false,
-    blurb: 'Terminal code layout with icons beside matching words.',
-    palette: ['#0D0E19', '#211A42', '#472C7C', '#B84166'],
-  },
+  // Family 2: Motion scenes (ambient & interface scenes)
   {
     id: 'branches',
     label: 'Bloom',
@@ -155,36 +135,54 @@ export const VERCI_STYLES: readonly VerciStyleMeta[] = [
     blurb: 'Each line traced as a constellation, star by star.',
     palette: ['#040518', '#0E103B', '#292872', '#8775B9'],
   },
-
-  // Family 3: iOS Screens (Mac has all 3, Windows has iMessage)
+  {
+    id: 'codestyle',
+    label: 'Terminal',
+    family: 'motion',
+    familyLabel: 'Motion scenes',
+    macOnly: false,
+    usesNativeColors: false,
+    blurb: 'The lyric typed out as code, under a blinking red cursor.',
+    palette: ['#0B0F16', '#151A2D', '#1E3759', '#A83329'],
+  },
+  {
+    id: 'codestyle_visual',
+    label: 'Terminal Icons',
+    family: 'motion',
+    familyLabel: 'Motion scenes',
+    macOnly: false,
+    usesNativeColors: false,
+    blurb: 'Terminal code layout with icons beside matching words.',
+    palette: ['#0D0E19', '#211A42', '#472C7C', '#B84166'],
+  },
   {
     id: 'native_messages',
-    label: 'iMessage',
-    family: 'native',
-    familyLabel: 'iOS Screens',
+    label: 'Texting',
+    family: 'motion',
+    familyLabel: 'Motion scenes',
     macOnly: false,
     usesNativeColors: true,
-    blurb: 'The song as a Messages thread, a bubble for every line.',
+    blurb: 'The song as a texting thread, a bubble for every line.',
     palette: ['#08172E', '#0E3870', '#2876D2', '#96C6F4'],
   },
   {
     id: 'native_money',
-    label: 'Apple Cash',
-    family: 'native',
-    familyLabel: 'iOS Screens',
+    label: 'GPay',
+    family: 'motion',
+    familyLabel: 'Motion scenes',
     macOnly: true,
     usesNativeColors: true,
-    blurb: 'The song as a run of payments, one for every line.',
+    blurb: 'The song as a run of GPay payments in Rupees, one for every line.',
     palette: ['#05150C', '#0E381F', '#1C8344', '#BDD65F'],
   },
   {
     id: 'native_notifications',
-    label: 'Lock Screen',
-    family: 'native',
-    familyLabel: 'iOS Screens',
+    label: 'Notifications',
+    family: 'motion',
+    familyLabel: 'Motion scenes',
     macOnly: true,
     usesNativeColors: true,
-    blurb: 'Lines arrive as lock-screen notifications, stacks and widgets.',
+    blurb: 'Lines arrive as notifications, stacks and widgets.',
     palette: ['#180F30', '#452771', '#B54F72', '#ECA962'],
   },
 ] as const;
@@ -219,7 +217,6 @@ const FUTURE_LYRICS_FALLBACK: Record<LyricsStyleFamily, LyricsStyle> = {
   editorial: 'karaoke_glass',
   kinetic: 'liquid_glow',
   motion: 'cinema_sub',
-  native: 'native_messages',
 };
 
 /** Keeps a style that supports future lyrics, or returns the closest one that does. */

@@ -54,7 +54,10 @@ describe('Verci & Aesthetic catalog completeness', () => {
     expect(VERCI_STYLES.map((s) => s.label)).toContain('Vinyl Card');
     expect(VERCI_STYLES.map((s) => s.label)).toContain('Drift 3D');
     expect(VERCI_STYLES.map((s) => s.label)).toContain('Starlight');
-    expect(VERCI_STYLES.map((s) => s.label)).toContain('iMessage');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Texting');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('GPay');
+    expect(VERCI_STYLES.map((s) => s.label)).toContain('Notifications');
+    expect(VERCI_STYLES.map((s) => s.familyLabel)).not.toContain('iOS Screens');
   });
 
   it('extracts video IDs from pasted YouTube Music share strings and live links', () => {
@@ -107,6 +110,16 @@ describe('Word-level lyric timing engine', () => {
     expect(timed[0].words.map((w) => w.text)).toEqual(['Fire', 'in', 'the', 'sky']);
     expect(timed[0].words[1].start).toBeCloseTo(5.8, 2);
     expect(getActiveLyricState(timed, 6.3, 0).wordIndex).toBe(2);
+  });
+
+  it('honors LRC [offset:ms] tags and explicit empty break timestamps', () => {
+    const lines = parseLrc('[offset:500]\n[00:10.50] Hold on\n[00:13.00]\n[00:22.00] Back again');
+    expect(lines[0].time).toBeCloseTo(10.0, 2);
+    const timed = buildTimedLines(lines, 120);
+    expect(timed).toHaveLength(2);
+    expect(timed[0].endTime).toBeCloseTo(12.46, 2);
+    const duringBreak = getActiveLyricState(timed, 16.0, 0);
+    expect(duringBreak.waitingForLyrics).toBe(true);
   });
 });
 

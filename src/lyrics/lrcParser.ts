@@ -1,6 +1,7 @@
 import type { LrcLine } from '../types';
 
 const TIMESTAMP_RE = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const OFFSET_TAG_RE = /^\s*\[offset:\s*([+-]?\d+(?:\.\d+)?)\s*\]\s*$/i;
 const WORD_TAG_RE = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
 
 const STOP_WORDS = new Set([
@@ -46,10 +47,20 @@ function parseTagTime(minsStr: string, secsStr: string, fracStr?: string): numbe
 
 /**
  * Parses standard LRC synced lyrics (from LRCLIB) into sorted timestamped lines.
+ * Honors LRC `[offset:ms]` headers (positive offset shifts lyrics earlier per spec).
  */
 export function parseLrc(raw: string): LrcLine[] {
   const lines: LrcLine[] = [];
+  let offsetSec = 0;
+
   for (const rawLine of raw.split(/\r?\n/)) {
+    const offsetMatch = OFFSET_TAG_RE.exec(rawLine);
+    if (offsetMatch) {
+      const parsed = Number(offsetMatch[1]);
+      if (Number.isFinite(parsed)) offsetSec = parsed / 1000;
+      continue;
+    }
+
     const timestamps: number[] = [];
     TIMESTAMP_RE.lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -59,7 +70,7 @@ export function parseLrc(raw: string): LrcLine[] {
     if (timestamps.length === 0) continue;
     const text = rawLine.replace(TIMESTAMP_RE, '').trim();
     for (const time of timestamps) {
-      lines.push({ time, text });
+      lines.push({ time: Math.max(0, time - offsetSec), text });
     }
   }
   lines.sort((a, b) => a.time - b.time);
@@ -101,20 +112,44 @@ function pickEmphasisIndices(words: string[]): Set<number> {
  * natural character-weighted word timings from line intervals otherwise.
  */
 export function buildTimedLines(lines: LrcLine[], totalDuration = 0): TimedLyricLine[] {
-  const nonEmpty = lines.filter((l) => l.text.trim().length > 0);
+  // Capture explicit empty LRC break timestamps as end markers for the preceding lyric line
+  const explicitEnds = new Map<number, number>();
+  const nonEmpty: LrcLine[] = [];
+  for (const line of lines) {
+    if (line.text.trim().length > 0) {
+      nonEmpty.push(line);
+    } else if (nonEmpty.length > 0) {
+      const prevIdx = nonEmpty.length - 1;
+      if (!explicitEnds.has(prevIdx) && line.time > nonEmpty[prevIdx].time + 0.2) {
+        explicitEnds.set(prevIdx, line.time);
+      }
+    }
+  }
+
   return nonEmpty.map((line, idx) => {
     const nextTime = nonEmpty[idx + 1]?.time;
+    const explicitEnd = explicitEnds.get(idx);
     const rawSpan =
       nextTime !== undefined
-        ? Math.max(0.6, nextTime - line.time)
+        ? Math.max(0.5, nextTime - line.time)
         : totalDuration > line.time
-          ? Math.min(6.0, Math.max(1.6, totalDuration - line.time))
-          : 4.0;
+          ? Math.min(7.0, Math.max(1.6, totalDuration - line.time))
+          : 4.5;
     const cleanText = line.text.replace(WORD_TAG_RE, '').replace(/\s+/g, ' ').trim();
     const rawWordCount = Math.max(1, cleanText.split(' ').length);
-    const naturalWindow = Math.max(1.25, rawWordCount * 0.48 + 0.45);
-    const fallbackEnd = line.time + Math.min(rawSpan * 0.92, naturalWindow);
-    const endTime = nextTime !== undefined ? Math.min(nextTime - 0.05, fallbackEnd) : fallbackEnd;
+
+    let endTime: number;
+    if (explicitEnd !== undefined && (nextTime === undefined || explicitEnd <= nextTime)) {
+      endTime = Math.max(line.time + 0.4, explicitEnd - 0.04);
+    } else if (rawSpan > 8.0) {
+      // Long instrumental break before the next verse: cap active line cleanly
+      const naturalWindow = Math.min(7.5, Math.max(2.0, rawWordCount * 0.56 + 0.75));
+      endTime = line.time + Math.min(rawSpan * 0.85, naturalWindow);
+    } else {
+      // Normal verse/chorus pacing: span the full interval up to the next line
+      const fallbackEnd = line.time + rawSpan * 0.94;
+      endTime = nextTime !== undefined ? Math.min(nextTime - 0.04, fallbackEnd) : fallbackEnd;
+    }
 
     // Check for enhanced LRC word tags (<mm:ss.xx>)
     WORD_TAG_RE.lastIndex = 0;
@@ -234,10 +269,10 @@ export function getActiveLyricState(
   const untilNext = nextLine ? nextLine.time - adjusted : null;
   const inInterlude =
     Boolean(nextLine) &&
-    gapAfterLine >= 4.5 &&
-    adjusted > activeLine.endTime + 1.2 &&
+    gapAfterLine >= 5.5 &&
+    adjusted > activeLine.endTime + 1.0 &&
     untilNext !== null &&
-    untilNext > 0.3;
+    untilNext > 0.35;
 
   let wordIndex = 0;
   for (let i = 0; i < activeLine.words.length; i++) {

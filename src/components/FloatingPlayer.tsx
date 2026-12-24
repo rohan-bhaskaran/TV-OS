@@ -17,11 +17,27 @@ const MODE_SHORTCUT = 'Alt+Shift+M';
 const STRIP_HEIGHT = desktop ? 28 : 0;
 
 function overlaySize(mode: OverlayMode) {
-  if (mode === 'compact') return { width: 304, height: 56 + STRIP_HEIGHT };
+  if (mode === 'compact') return { width: 344, height: (desktop ? 56 : 66) + STRIP_HEIGHT };
   return {
     width: Math.min(480, Math.max(240, Math.floor(window.screen.availWidth * 0.23))),
     height: Math.max(280, Math.floor(window.screen.availHeight * 0.48)) + STRIP_HEIGHT,
   };
+}
+
+function resizePiPWindow(pip: Window, { width, height }: { width: number; height: number }) {
+  if (pip.closed) return;
+  try {
+    if (desktop) {
+      desktop.resizeOverlay(width, height);
+      return;
+    }
+    // resizeTo takes outer window size, so add the Document PiP chrome delta
+    const chromeW = Math.max(0, pip.outerWidth - pip.innerWidth);
+    const chromeH = Math.max(0, pip.outerHeight - pip.innerHeight);
+    pip.resizeTo(width + chromeW, height + chromeH);
+  } catch {
+    // The window remains usable and resizable if its browser restricts this operation.
+  }
 }
 
 function prepareWindow(pip: Window) {
@@ -58,9 +74,10 @@ export function useFloatingPlayer(onOpenLibrary: () => void) {
     const api = (window as Window & { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture;
     try {
       if (desktop || api) {
+        const size = overlaySize(mode);
         const pip = desktop
-          ? openDesktopSurface('tvos-overlay', overlaySize(mode))
-          : await api!.requestWindow({ ...overlaySize(mode), preferInitialWindowPlacement: true });
+          ? openDesktopSurface('tvos-overlay', size)
+          : await api!.requestWindow({ ...size, preferInitialWindowPlacement: true });
         windowRef.current = pip;
         prepareWindow(pip);
         pip.addEventListener('pagehide', () => {
@@ -87,13 +104,7 @@ export function useFloatingPlayer(onOpenLibrary: () => void) {
     const next = mode === 'compact' ? 'expanded' : 'compact';
     setMode(next);
     if (surface && !surface.closed) {
-      const { width, height } = overlaySize(next);
-      try {
-        if (desktop) desktop.resizeOverlay(width, height);
-        else surface.resizeTo(width, height);
-      } catch {
-        // The window remains usable and resizable if its browser restricts this operation.
-      }
+      resizePiPWindow(surface, overlaySize(next));
     }
   }, [mode, surface]);
 

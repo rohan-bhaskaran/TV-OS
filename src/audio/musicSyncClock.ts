@@ -70,18 +70,19 @@ export class MusicSyncClock {
     }
 
     // music_sync mode
-    const active = playing || audioActive;
+    const liveSignal = audioActive && (beat?.energy ?? 0) > 0.025;
+    const active = playing || liveSignal;
     const rawBloom = active && beat ? Math.max(0, Math.min(1, beat.bloom)) : 0;
-    const attack = rawBloom > this.smoothBloom ? 26 : 6.5;
+    const attack = rawBloom > this.smoothBloom ? 32 : 7.0;
     this.smoothBloom += (rawBloom - this.smoothBloom) * (1 - Math.exp(-dt * attack));
 
     const targetTempoScale =
       beat?.bpm && beat.bpm >= 55 && beat.bpm <= 200 ? beat.bpm / 120 : 1.0;
     this.smoothTempoScale += (targetTempoScale - this.smoothTempoScale) * (1 - Math.exp(-dt * 3.0));
 
-    const speedBoost = 1 + this.smoothBloom * 1.35;
-    const timeRate = active ? 1.1 * this.smoothTempoScale * speedBoost : 0.28;
-    const phaseRate = active ? 0.08 * this.smoothTempoScale * speedBoost : 0.018;
+    const speedBoost = 1 + this.smoothBloom * 1.55;
+    const timeRate = active ? 1.12 * this.smoothTempoScale * speedBoost : 0.24;
+    const phaseRate = active ? 0.085 * this.smoothTempoScale * speedBoost : 0.016;
 
     this.liquidTime += dt * timeRate;
     this.phase = (this.phase + dt * phaseRate) % 1;
